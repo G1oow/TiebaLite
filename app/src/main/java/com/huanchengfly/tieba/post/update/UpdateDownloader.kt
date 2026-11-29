@@ -16,7 +16,8 @@ import java.security.MessageDigest
  * debug 构建允许通过系统属性覆盖 API 根地址用于本地 mock。
  *
  * 更新来源只有本仓库 fork 的 GitHub Releases：此前的 Codeberg 备用渠道已移除，
- * 免得备用渠道把用户提示去升级成别的仓库的构建。
+ * 免得备用渠道把用户提示去升级成别的仓库的构建。域名可被 [UpdateLine] 前缀代理
+ * （镜像线路），但代理的始终是本仓库这一个来源。
  */
 object UpdateDownloader {
 
@@ -43,8 +44,12 @@ object UpdateDownloader {
      * 命中 304 的请求不计入限额（GitHub 官方行为），可显著降低用户撞 403 的概率；
      * 403/网络失败仍返回 null。
      */
-    fun fetchStableRelease(root: String = apiRoot, cacheDir: File? = null): GitHubRelease? {
-        val json = httpGetConditional("${root.trimEnd('/')}/releases?per_page=10", cacheDir) ?: return null
+    fun fetchStableRelease(
+        root: String = apiRoot,
+        cacheDir: File? = null,
+        line: UpdateLine = UpdateLine.DIRECT
+    ): GitHubRelease? {
+        val json = httpGetConditional(releasesUrl(root, line), cacheDir) ?: return null
         return pickLatestStable(GitHubRelease.fromJsonArray(json))
     }
 
@@ -54,23 +59,37 @@ object UpdateDownloader {
      * 真实 ai release 的 prerelease=false，按 isPrerelease 筛会把它滤空、
      * 两通道同时空转（P0-2 实测）。版本解析失败与 stable tag 由 [pickLatestAi] 统一剔除。
      */
-    fun fetchLatestAiRelease(root: String = apiRoot, cacheDir: File? = null): GitHubRelease? {
-        // trimEnd('/')：mockRoot/自定义根尾带斜杠时防 "$root/..." 产生 // 双斜杠 404
-        val json = httpGetConditional("${root.trimEnd('/')}/releases?per_page=10", cacheDir) ?: return null
+    fun fetchLatestAiRelease(
+        root: String = apiRoot,
+        cacheDir: File? = null,
+        line: UpdateLine = UpdateLine.DIRECT
+    ): GitHubRelease? {
+        val json = httpGetConditional(releasesUrl(root, line), cacheDir) ?: return null
         return pickLatestAi(GitHubRelease.fromJsonArray(json))
     }
+
+    /**
+     * releases 列表地址。trimEnd('/')：mockRoot / 自定义根尾带斜杠时防出现 // 双斜杠 404；
+     * [line] 为镜像时把整条 URL 交给前缀代理（镜像自身不改写路径）。
+     */
+    private fun releasesUrl(root: String, line: UpdateLine): String =
+        "${line.resolve(root.trimEnd('/'))}/releases?per_page=10"
 
     /**
      * 下载 APK 到目标文件（调用方保证父目录已存在）。
      * 流式下载同时计算 SHA-256，完成后与 release 资产 digest（若提供）比对，
      * 不匹配则删除半成品并报错。
+     *
+     * [line] 为镜像线路时资产 URL 整条走前缀代理（大文件走镜像才是选线路的主要目的）。
      */
     fun downloadApk(
         release: GitHubRelease,
         target: File,
+        line: UpdateLine = UpdateLine.DIRECT,
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
     ): DownloadResult {
-        val url = release.apkUrl ?: return DownloadResult.Error("没有可用的安装包")
+        val url = release.apkUrl?.let { line.resolve(it) }
+            ?: return DownloadResult.Error("没有可用的安装包")
         try {
             val conn = openConnection(url) ?: return DownloadResult.Error("无法连接服务器")
             conn.connect()

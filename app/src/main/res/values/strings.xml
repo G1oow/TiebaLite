@@ -569,6 +569,12 @@
     <string name="button_update_install">立即安装</string>
     <string name="button_update_retry">重试</string>
     <string name="text_update_install_error">请在设置中允许本应用安装未知应用后重试</string>
+    <string name="title_update_line">更新线路</string>
+    <string name="button_update_line_change">更改</string>
+    <string name="title_update_line_edgeone">镜像 · edgeone.gh-proxy.org</string>
+    <string name="title_update_line_gh_proxy">镜像 · hk.gh-proxy.org</string>
+    <string name="title_update_line_wget_la">镜像 · wget.la</string>
+    <string name="title_update_line_direct">直连 GitHub（官方）</string>
     <string name="title_app_log">应用日志</string>
     <string name="desc_copy_log">复制日志</string>
     <string name="desc_clear_log">清空</string>

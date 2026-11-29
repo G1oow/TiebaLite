@@ -111,4 +111,54 @@ class UpdateOriginTest {
         assertNull(resolveListingBody(500, null, null))
         assertNull(resolveListingBody(502, null, null))
     }
+
+    // ---- 更新线路（镜像前缀代理 + 回退顺序）----
+
+    @Test
+    fun `mirror lines prefix the official url`() {
+        val apiUrl = "https://api.github.com/repos/G1oow/TiebaLite/releases?per_page=10"
+        assertEquals("https://edgeone.gh-proxy.org/$apiUrl", UpdateLine.EDGEONE.resolve(apiUrl))
+        assertEquals("https://hk.gh-proxy.org/$apiUrl", UpdateLine.GH_PROXY.resolve(apiUrl))
+        assertEquals("https://wget.la/$apiUrl", UpdateLine.WGET_LA.resolve(apiUrl))
+    }
+
+    @Test
+    fun `mirror lines also proxy the apk asset url`() {
+        // 资产名含 %2B（"+" 的转义），镜像必须原样透传，否则 404
+        val assetUrl =
+            "https://github.com/G1oow/TiebaLite/releases/download/v5.1.9/release-5.1.9%2Bf6833f5.501009.apk"
+        assertEquals("https://edgeone.gh-proxy.org/$assetUrl", UpdateLine.EDGEONE.resolve(assetUrl))
+    }
+
+    @Test
+    fun `direct line keeps url untouched`() {
+        val url = "https://api.github.com/repos/G1oow/TiebaLite/releases?per_page=10"
+        assertEquals(url, UpdateLine.DIRECT.resolve(url))
+    }
+
+    @Test
+    fun `unknown pref value falls back to default mirror`() {
+        assertEquals(UpdateLine.EDGEONE, UpdateLine.DEFAULT)
+        assertEquals(UpdateLine.DEFAULT, UpdateLine.fromValue(null))
+        assertEquals(UpdateLine.DEFAULT, UpdateLine.fromValue("legacy-mirror"))
+        assertEquals(UpdateLine.WGET_LA, UpdateLine.fromValue(UpdateLine.WGET_LA.value))
+    }
+
+    @Test
+    fun `selected mirror is tried first and direct is last`() {
+        assertEquals(
+            listOf(UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA, UpdateLine.DIRECT),
+            updateLineChain(UpdateLine.EDGEONE)
+        )
+        // 换成备用镜像：自己排最前，其余镜像仍参与回退，官方直连垫底
+        val chain = updateLineChain(UpdateLine.WGET_LA)
+        assertEquals(UpdateLine.WGET_LA, chain.first())
+        assertEquals(UpdateLine.DIRECT, chain.last())
+        assertEquals(UpdateLine.entries.toSet(), chain.toSet())
+    }
+
+    @Test
+    fun `explicit direct line never falls back to mirrors`() {
+        assertEquals(listOf(UpdateLine.DIRECT), updateLineChain(UpdateLine.DIRECT))
+    }
 }

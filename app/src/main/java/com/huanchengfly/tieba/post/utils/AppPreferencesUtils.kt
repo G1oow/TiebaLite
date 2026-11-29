@@ -15,6 +15,7 @@ import com.huanchengfly.tieba.post.getFloat
 import com.huanchengfly.tieba.post.getInt
 import com.huanchengfly.tieba.post.getLong
 import com.huanchengfly.tieba.post.getString
+import com.huanchengfly.tieba.post.update.UpdateLine
 import com.huanchengfly.tieba.post.utils.ThemeUtil.TRANSLUCENT_THEME_LIGHT
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -294,6 +295,15 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
     )
 
     var useWebView by DataStoreDelegates.boolean(defaultValue = true, key = "use_webview")
+
+    /**
+     * 更新线路（[UpdateLine.value]）：默认镜像 edgeone；关于页「更新线路」可改成其它
+     * 镜像或官方直连。缺失/脏值由 [UpdateLine.fromValue] 回落默认。
+     */
+    var updateLine by DataStoreDelegates.string(
+        defaultValue = UpdateLine.DEFAULT.value,
+        key = UpdateLine.PREF_KEY
+    )
 
     private object DataStoreDelegates {
         fun int(
