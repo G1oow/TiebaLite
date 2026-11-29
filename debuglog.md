@@ -1531,6 +1531,38 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 
 无。
 
+## DBG-029 两段式版本号被判「无法解析」，更新提示被静默丢弃
+
+**状态**：已修复（`94c561e6`，cherry-pick 自 `f5f83baa`）
+
+### 现象
+
+远端 Release 的 tag 或本地 `versionName` 不足三段（如 `4.0`、`v5.2`）时，更新检查一律落到 `CompareResult.Incompatible`：启动自动检查静默丢弃（只在 logcat 留 `W incompatible version tag`），用户完全看不到更新提示；关于页手动检查直接报「版本信息无法解析」。
+
+### 复现
+
+把本地 `versionName` 或远端 tag 改成两段式（`5.2`），冷启动后观察是否弹出更新提示；或直接跑 `VersionCompatTest`，`parse failures return null` 与 `two segment version is valid and equals three segment` 两条失败。
+
+### 定位
+
+- 根因：`160c5690` 把 `net.swiftzer.semver` 从 1.3.0 升到 2.1.0。1.x 的 `SemVer.parse` 会把缺省段补 0（`"4.0"` → `4.0.0`），2.x 严格要求 `MAJOR.MINOR.PATCH`。
+- 用工程实际依赖的 `semver-jvm:2.1.0` 直接调用实测：`parse("4.0")` / `parse("4")` 抛 `IllegalArgumentException: Invalid version string [4.0]`；`parse("4.0.0")`、`parse("4.0.0-ai.50")` 正常。
+- 于是 `VersionCompat.parse` 在 catch 里返回 `null`，`compare(String, String)` 直接返回 `Incompatible`；测试 `3f6bbb6d` 写入时按 1.x 语义断言，依赖升级后一直红——CI 只跑构建不跑单测，所以没被拦住（原分支 `f5f83baa` 的记录）。
+
+### 修复
+
+`app/src/main/java/com/huanchengfly/tieba/post/update/VersionCompat.kt`：交给 `SemVer.parse` 之前按点号数量补齐缺省段——0 个点补 `.0.0`、1 个点补 `.0`，≥2 个点原样传入（`4.0.0.0`、`4.o.o` 仍解析失败，不放宽原有校验）。
+
+### 验证
+
+- `:app:testDebugUnitTest` → `BUILD SUCCESSFUL`，49 用例 0 失败（`VersionCompatTest` 31/31、`UpdateOriginTest` 17/17、`ExampleUnitTest` 1/1）。
+- `:app:compileDebugKotlin` → `BUILD SUCCESSFUL`。
+- 边界：「修复前同样两条用例失败」来自原提交 `f5f83baa` 的说明，本次没有回退代码复跑。
+
+### 涉及文件
+
+`VersionCompat.kt`；测试文件 `VersionCompatTest.kt` 未改（断言本来就是 1.x 语义，无需修改）。
+
 ---
 ## 附录 A：调试环境与手法
 

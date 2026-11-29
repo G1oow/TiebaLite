@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.huanchengfly.tieba.post.BuildConfig
 import com.huanchengfly.tieba.post.dataStore
+import com.huanchengfly.tieba.post.utils.appPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,18 +107,35 @@ class UpdateManager @Inject constructor(
     }
 
     /**
+     * 线路偏好（关于页可选，默认镜像）。存量脏值由 [UpdateLine.fromValue] 回落默认。
+     */
+    private fun currentLine(): UpdateLine =
+        UpdateLine.fromValue(context.appPreferences.updateLine)
+
+    /**
      * 拉取最新 release；稳定/ai 通道由本地版本号决定（同现有逻辑）。
-     * mock 覆盖（debug）优先于一切。
+     *
+     * 线路按 [updateLineChain] 依次尝试：选中线路 → 其余镜像 → 官方直连，前一条失败才试下一条。
+     * mock 覆盖（debug）优先于一切且不走镜像——本地 mock 根不是 GitHub 域名，代理没有意义。
      */
     private fun fetchLatest(): GitHubRelease? {
-        val root = mockRootOverride() ?: UpdateDownloader.apiRoot
-        // cacheDir 启用 ETag 条件请求：304 不计入 GitHub 匿名限额（60 次/小时/IP）
-        return if (VersionCompat.channelOf(BuildConfig.VERSION_NAME) == UpdateChannel.AI) {
-            UpdateDownloader.fetchLatestAiRelease(root, context.cacheDir)
-        } else {
-            UpdateDownloader.fetchStableRelease(root, context.cacheDir)
+        mockRootOverride()?.let { mockRoot ->
+            return fetchLatestOn(mockRoot, UpdateLine.DIRECT)
         }
+        for (line in updateLineChain(currentLine())) {
+            fetchLatestOn(UpdateDownloader.apiRoot, line)?.let { return it }
+            Log.w(TAG, "update check failed on line ${line.value}")
+        }
+        return null
     }
+
+    private fun fetchLatestOn(root: String, line: UpdateLine): GitHubRelease? =
+        // cacheDir 启用 ETag 条件请求：304 不计入 GitHub 匿名限额（60 次/小时/IP）
+        if (VersionCompat.channelOf(BuildConfig.VERSION_NAME) == UpdateChannel.AI) {
+            UpdateDownloader.fetchLatestAiRelease(root, context.cacheDir, line)
+        } else {
+            UpdateDownloader.fetchStableRelease(root, context.cacheDir, line)
+        }
 
     fun check(source: UpdateSource, mockRoot: String? = null, enableMock: Boolean = false) {
         if (BuildConfig.DEBUG && enableMock) {
@@ -210,6 +228,7 @@ class UpdateManager @Inject constructor(
     /**
      * 下载当前可用版本的 APK 到 cacheDir/update/，完成后校验 SHA256。
      * 下载阶段沿用 [UpdateUiState.Available.source]，保证启动弹窗与 About 卡片按来源分轨。
+     * 线路顺序与检查更新一致（[updateLineChain]）：选中线路 → 其余镜像 → 官方直连。
      */
     fun download() {
         val (release, source) = when (val current = _state.value) {
@@ -217,7 +236,7 @@ class UpdateManager @Inject constructor(
             is UpdateUiState.DownloadFailed -> current.release to current.source
             else -> return
         }
-        val url = release.apkUrl ?: run {
+        if (release.apkUrl == null) {
             _state.value = UpdateUiState.DownloadFailed(release, context.getString(R.string.text_update_no_apk), source)
             return
         }
@@ -228,21 +247,35 @@ class UpdateManager @Inject constructor(
                 dir.mkdirs()
                 val target = File(dir, release.apkName ?: "update-${release.tagName}.apk")
                 _state.value = UpdateUiState.Downloading(release, 0L, 0L, source)
-                val result = UpdateDownloader.downloadApk(release, target) { downloaded, total ->
-                    _state.update { previous ->
-                        if (previous is UpdateUiState.Downloading && previous.release.tagName == release.tagName) {
-                            UpdateUiState.Downloading(release, downloaded, total, source)
-                        } else {
-                            previous
+                // 与检查更新同一套线路顺序：某条线路下载失败就换下一条，全部失败才报错。
+                var failure: DownloadResult.Error? = null
+                for (line in updateLineChain(currentLine())) {
+                    val result = UpdateDownloader.downloadApk(release, target, line) { downloaded, total ->
+                        _state.update { previous ->
+                            if (previous is UpdateUiState.Downloading && previous.release.tagName == release.tagName) {
+                                UpdateUiState.Downloading(release, downloaded, total, source)
+                            } else {
+                                previous
+                            }
+                        }
+                    }
+                    when (result) {
+                        is DownloadResult.Success -> {
+                            _state.value = UpdateUiState.ReadyToInstall(
+                                release,
+                                result.file,
+                                verified = !release.apkDigest.isNullOrEmpty(),
+                                source = source
+                            )
+                            return@launch
+                        }
+                        is DownloadResult.Error -> {
+                            failure = result
+                            Log.w(TAG, "download failed on line ${line.value}: ${result.message}")
                         }
                     }
                 }
-                _state.value = when (result) {
-                    is DownloadResult.Success ->
-                        UpdateUiState.ReadyToInstall(release, result.file, verified = !release.apkDigest.isNullOrEmpty(), source = source)
-                    is DownloadResult.Error ->
-                        UpdateUiState.DownloadFailed(release, result.message, source)
-                }
+                _state.value = UpdateUiState.DownloadFailed(release, failure?.message ?: "下载失败", source)
             } catch (e: Exception) {
                 Log.w(TAG, "download failed: $e")
                 _state.value = UpdateUiState.DownloadFailed(release, e.message ?: "下载失败", source)
