@@ -8,8 +8,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -38,6 +40,7 @@ import kotlin.math.abs
 class BarsAutoHideState internal constructor(
     private val scope: CoroutineScope,
     private val hideThresholdPx: Float,
+    private val showThresholdPx: Float,
 ) {
     private val fraction = Animatable(0f)
 
@@ -76,6 +79,26 @@ class BarsAutoHideState internal constructor(
         if (pinCount > 0) pinCount--
     }
 
+    /**
+     * 顶栏是否常驻（「自定义设置 → 顶栏固定」）。
+     *
+     * 只影响顶栏的绘制位移：底栏仍按 [hiddenFraction] 跟随滑动收起。
+     * 与 [pin] 的区别是 [pin] 冻结整份状态（含底栏），这里只冻结顶栏。
+     *
+     * 用 Compose 状态而不是普通字段：[topBarHiddenFraction] 只在 `graphicsLayer` 的绘制块里读，
+     * 普通字段不会建立快照订阅，切换开关后要等下一次重绘才会生效。
+     */
+    var topBarPinned by mutableStateOf(false)
+
+    /**
+     * 顶栏可见度：0 = 完全展示，1 = 完全收起。
+     *
+     * 与 [hiddenFraction] 一样只允许在**绘制层**读。顶栏相关的读取点（顶栏位移、
+     * 吸顶页签与搜索分组条避让）必须用这一份，否则顶栏固定后它们会跟着底栏动画乱动。
+     */
+    val topBarHiddenFraction: Float
+        get() = if (topBarPinned) 0f else fraction.value
+
     private fun animateTo(target: Float) {
         if (fraction.targetValue == target) return
         scope.launch {
@@ -97,7 +120,7 @@ class BarsAutoHideState internal constructor(
      * 观察滚动位移（px，正数为朝列表头部滚动）。
      *
      * 只累加、不消费；同方向累计超过阈值才触发一次状态切换，避免像素级抖动
-     * 把栏抖成频闪。
+     * 把栏抖成频闪。收起与展开的阈值不同：收起灵敏，展开需要明显上滑（见 DBG-030）。
      */
     internal fun onScroll(deltaY: Float) {
         if (!enabled || pinCount > 0 || deltaY == 0f) return
@@ -107,7 +130,9 @@ class BarsAutoHideState internal constructor(
             accumulated = 0f
         }
         accumulated += abs(deltaY)
-        if (accumulated < hideThresholdPx) return
+        // 不对称阈值：收起灵敏、展开迟钝，避免阅读时的小幅回滚把顶栏弹出来（DBG-030）。
+        val threshold = if (direction < 0) hideThresholdPx else showThresholdPx
+        if (accumulated < threshold) return
         accumulated = 0f
         // 向下滚动（看更新的内容，delta < 0）收起，向上滚动展开。
         animateTo(if (direction < 0) 1f else 0f)
@@ -134,8 +159,16 @@ class BarsAutoHideState internal constructor(
 
 private const val HideDurationMillis = 220
 
-/** 触发隐藏/展示所需的最小同向滚动距离。 */
-private val HideScrollThreshold = 12.dp
+/** 触发收起所需的最小同向滚动距离（下刷即收，保持灵敏）。 */
+private val HideScrollThreshold = 24.dp
+
+/**
+ * 触发展开所需的最小同向滚动距离。
+ *
+ * 明显大于收起阈值：阅读时手指的小幅回滚（换行、微调位置）不再把顶栏弹出来，
+ * 只有明确、持续的上滑才唤出顶栏（DBG-030）。
+ */
+private val ShowScrollThreshold = 72.dp
 
 /**
  * 供各 Scaffold / 栏组件读取的自动隐藏状态。
@@ -148,20 +181,35 @@ val LocalBarsAutoHideState = compositionLocalOf<BarsAutoHideState?> { null }
 @Composable
 fun rememberBarsAutoHideState(): BarsAutoHideState {
     val scope = rememberCoroutineScope()
-    val thresholdPx = with(LocalDensity.current) { HideScrollThreshold.toPx() }
+    val hideThresholdPx = with(LocalDensity.current) { HideScrollThreshold.toPx() }
+    val showThresholdPx = with(LocalDensity.current) { ShowScrollThreshold.toPx() }
     // 用 rememberPreferenceAsState 而不是 appPreferences 缓存读：后者在组合期只拿到
     // DataStore delegate 的当前快照，切换开关不触发重组，要等 Activity 重建才生效。
-    val enabled by rememberPreferenceAsState(
+    val enabledPref by rememberPreferenceAsState(
         key = booleanPreferencesKey("hide_bars_on_scroll"),
         defaultValue = true,
     )
-    // 不把 enabled 放进 remember key：否则切换开关会销毁重建 BarsAutoHideState，
+    val pinTopBarPref by rememberPreferenceAsState(
+        key = booleanPreferencesKey("pin_top_bar"),
+        defaultValue = false,
+    )
+    // 在组合期显式读一次，建立快照订阅：SideEffect 的 lambda 在 apply 阶段执行，
+    // 在里面读 State 不算组合期读取，偏好变化后这个作用域不会重组——
+    // 表现为「改了开关要等下一次别的原因重组才生效」。
+    val enabled = enabledPref
+    val pinTopBar = pinTopBarPref
+    // 不把 enabled / pinTopBar 放进 remember key：否则切换开关会销毁重建 BarsAutoHideState，
     // 丢失 pinCount 并引发整个 Activity CompositionLocal 子树重组。
-    val state = remember(scope, thresholdPx) {
-        BarsAutoHideState(scope = scope, hideThresholdPx = thresholdPx)
+    val state = remember(scope, hideThresholdPx, showThresholdPx) {
+        BarsAutoHideState(
+            scope = scope,
+            hideThresholdPx = hideThresholdPx,
+            showThresholdPx = showThresholdPx,
+        )
     }
     SideEffect {
         state.enabled = enabled
+        state.topBarPinned = pinTopBar
         if (!enabled) {
             state.show()
         }

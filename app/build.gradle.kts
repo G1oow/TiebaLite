@@ -192,6 +192,9 @@ android {
             buildConfigField("String", "MOCK_UPDATE_API_ROOT", "\"\"")
         }
         debug {
+            // 与正式版共存：debug 包名加 .debug 后缀。FileProvider / androidx-startup 的
+            // authority 都基于 ${applicationId}，因此两包同装不会抢同一个 provider。
+            applicationIdSuffix = ".debug"
             // 本地端到端验收用：adb reverse 后指向 python -m http.server 的 mock 源
             buildConfigField("String", "MOCK_UPDATE_API_ROOT", "\"http://localhost:8000/\"")
         }

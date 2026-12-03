@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import android.util.Log
+import com.huanchengfly.tieba.post.BuildConfig
 import java.io.File
 
 /**
@@ -17,7 +18,9 @@ import java.io.File
 object UpdateInstaller {
 
     private const val TAG = "UpdateInstaller"
-    private const val AUTHORITY = "com.huanchengfly.tieba.post.share.FileProvider"
+    // 与 AndroidManifest 的 ${applicationId}.share.FileProvider 对齐：debug 包名带 .debug 后缀，
+    // 硬编码正式版 authority 会让 debug 包找不到自己的 provider。
+    private val AUTHORITY = BuildConfig.APPLICATION_ID + ".share.FileProvider"
 
     /**
      * 尝试安装 APK。

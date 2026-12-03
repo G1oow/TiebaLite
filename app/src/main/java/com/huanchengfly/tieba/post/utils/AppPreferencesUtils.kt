@@ -166,6 +166,12 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
         key = "hide_bars_on_scroll"
     )
 
+    /** 顶栏是否固定常驻（不跟随滑动收起）；底栏仍按 [hideBarsOnScroll] 收起。 */
+    var pinTopBar by DataStoreDelegates.boolean(
+        defaultValue = false,
+        key = "pin_top_bar"
+    )
+
     /**
      * 悬浮底栏视觉样式："shadow" = 双层投影 + 发丝描边；"tonal" = 平面分层 + 描边。
      * 键名与 [com.huanchengfly.tieba.post.ui.widgets.compose.FloatingBarStylePrefKey] 一致。
