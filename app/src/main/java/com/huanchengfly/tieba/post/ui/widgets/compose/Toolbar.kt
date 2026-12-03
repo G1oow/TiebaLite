@@ -433,8 +433,8 @@ fun TopAppBarContainer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 在绘制阶段读取 hiddenFraction，栏显隐动画期间不触发顶栏与页签逐帧重组。
-                .graphicsLayer { translationY = -barHeightPx * (barsState?.hiddenFraction ?: 0f) },
+                // 在绘制阶段读取顶栏可见度，栏显隐动画期间不触发顶栏与页签逐帧重组。
+                .graphicsLayer { translationY = -barHeightPx * (barsState?.topBarHiddenFraction ?: 0f) },
         ) {
             Box(
                 modifier = Modifier

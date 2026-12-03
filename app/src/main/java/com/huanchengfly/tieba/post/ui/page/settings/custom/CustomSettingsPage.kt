@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Upcoming
 import androidx.compose.material.icons.outlined.ViewAgenda
@@ -35,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.huanchengfly.tieba.post.R
@@ -341,6 +343,29 @@ fun CustomSettingsPage(
                         }
                     },
                     summary = stringResource(id = R.string.summary_hide_bars_on_scroll),
+                )
+            }
+            prefsItem {
+                // 顶栏固定只影响顶栏；总开关关闭时顶栏本来就不收起，置灰避免两个开关语义打架。
+                val hideBarsOnScroll by rememberPreferenceAsState(
+                    key = booleanPreferencesKey("hide_bars_on_scroll"),
+                    defaultValue = true,
+                )
+                SwitchPref(
+                    key = "pin_top_bar",
+                    title = stringResource(id = R.string.title_pin_top_bar),
+                    defaultChecked = false,
+                    enabled = hideBarsOnScroll,
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.Outlined.PushPin,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                    summary = stringResource(id = R.string.summary_pin_top_bar),
                 )
             }
 

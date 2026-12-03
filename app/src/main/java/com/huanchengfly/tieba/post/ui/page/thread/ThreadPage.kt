@@ -1408,7 +1408,7 @@ fun ThreadPage(
                                                     ?.coerceAtLeast(0)
                                                     ?: 0
                                                 val followable = (topBarHeight - statusBarInset).coerceAtLeast(0.dp)
-                                                val shownFraction = 1f - (barsAutoHideState?.hiddenFraction ?: 0f)
+                                                val shownFraction = 1f - (barsAutoHideState?.topBarHiddenFraction ?: 0f)
                                                 translationY =
                                                     (followable.toPx() * shownFraction - naturalTop).coerceAtLeast(0f)
                                             }

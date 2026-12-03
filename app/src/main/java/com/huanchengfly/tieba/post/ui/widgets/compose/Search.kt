@@ -527,7 +527,7 @@ fun Modifier.searchStickyHeaderFollowTopBar(
                 .firstOrNull { it.key == headerKey }
                 ?: return@graphicsLayer
             val naturalTop = (headerInfo.offset - layoutInfo.viewportStartOffset).coerceAtLeast(0)
-            val shownFraction = 1f - (barsAutoHideState?.hiddenFraction ?: 0f)
+            val shownFraction = 1f - (barsAutoHideState?.topBarHiddenFraction ?: 0f)
             val targetTop = statusBarInset.toPx() +
                 (topBarHeight - statusBarInset).coerceAtLeast(0.dp).toPx() * shownFraction
             val pinnedY = maxOf(naturalTop.toFloat(), targetTop)

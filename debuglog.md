@@ -70,6 +70,7 @@
 | [DBG-026](#dbg-026-动态页切换关注推荐热榜时页面与页签胶囊上下跳动) | 2026-11-26 | 「动态」页在「关注 / 推荐 / 热榜」间切换时，页签胶囊与页面正文上下跳动重新定位 | 已修复（`92e4a73e`） |
 | [DBG-027](#dbg-027-帖子详情评论与楼中楼左右边距双重叠加过宽) | 2026-11-26 | 帖子详情页中主贴、评论与楼中楼离屏幕左右边界过远、明显偏中心 | 已修复（`e743ab61`） |
 | [DBG-028](#dbg-028-搜索页顶栏遮挡页签不居中帖子卡片未走样式及搜吧分组条多余空隙) | 2026-11-26 | 搜索页历史/联想被顶栏遮挡、「搜贴」页签不居中、搜贴卡片未应用卡片样式、搜吧「相关吧」与页签间多出空隙 | 已修复（`9823ff03`） |
+| [DBG-030](#dbg-030-帖子页滚动时顶栏频繁展开收缩) | 2026-12-03 | 帖子页阅读时小幅回滚就让顶栏反复展开 / 收起，视觉频闪 | 已修复（未提交） |
 
 ---
 
@@ -1562,6 +1563,51 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 ### 涉及文件
 
 `VersionCompat.kt`；测试文件 `VersionCompatTest.kt` 未改（断言本来就是 1.x 语义，无需修改）。
+
+---
+## DBG-030 帖子页滚动时顶栏频繁展开收缩
+
+**状态**：已修复（未提交）
+
+### 现象
+
+帖子页 / 信息流阅读时，顶栏跟着手指的小幅回滚反复展开、收起：下刷一点收起，手指稍一回收就弹回来，连续几次就像频闪，用户反馈「眼睛难受」。
+
+### 复现
+
+帖子页向下滚动到栏已收起，然后轻微上滑（不到 10dp）再下滑，顶栏在 220ms 动画里来回跑；阅读时换行、微调位置的正常手势即可触发。
+
+### 定位
+
+- `BarsAutoHide.kt` 的 `onScroll`：收起与展开共用同一个 `HideScrollThreshold = 12.dp`，判定为 `if (accumulated < hideThresholdPx) return`，与方向无关。
+- 方向一变 `accumulated` 立即清零（`if (direction != lastDirection) { lastDirection = direction; accumulated = 0f }`），因此「下刷 12dp 收起 → 回手 12dp 展开」的门槛都极低。
+- 顶栏可见度只有一份 `hiddenFraction`，被顶栏位移（`Toolbar.kt`）、帖子页吸顶页签（`ThreadPage.kt`）、搜索分组条（`Search.kt`）与底栏（`FloatingBars.kt`）共用，想只让顶栏常驻没有可用的入口。
+
+### 根因
+
+阈值对称且过小。阅读时的手势回滚通常只有几 dp 到十几 dp，足以跨过 12dp 触发一次状态切换；而收起与展开用同一门槛，等于「回手即弹栏」。
+
+### 修复
+
+- `BarsAutoHide.kt`：收起阈值 `HideScrollThreshold` 12dp → 24dp，新增 `ShowScrollThreshold = 72dp`；`onScroll` 改为按方向选阈值（向下收起 24dp、向上展开 72dp），其余逻辑（只累加不消费、方向反转清零、固定 220ms tween）不变。
+- `BarsAutoHide.kt`：新增 `topBarPinned`（对应偏好 `pin_top_bar`）与 `topBarHiddenFraction`（顶栏固定时恒为 0，其余情况取 `fraction`）；`rememberBarsAutoHideState` 用 `rememberPreferenceAsState` 读偏好并在 `SideEffect` 同步，不放进 `remember` 的 key（与 `enabled` 同理，避免重建 state 丢 `pinCount`）。
+- **顺带修掉一个既有缺陷**：`rememberBarsAutoHideState` 原来在 `SideEffect` 的 lambda 里直接读 `enabled`。`SideEffect` 在 apply 阶段执行，那里的读取不算组合期读取、不建立快照订阅——开关改了之后这个作用域不会重组，要等别的原因引发重组（或重建 Activity）才生效。改成先在组合期读一次（`val enabled = enabledPref` / `val pinTopBar = pinTopBarPref`）再交给 `SideEffect`。模拟器日志可证：修复前把 `pin_top_bar` 设成 true 后 `sync` 仍只打印一次且始终 `pinTopBar=false`（`DataStore` 侧已 `emit value=true`）；修复后打印 `sync enabled=false pinTopBar=true`，再把总开关打开又打印 `sync enabled=true pinTopBar=true`。
+- 顶栏可见度的三处读取点改用 `topBarHiddenFraction`：`Toolbar.kt`（`TopAppBarContainer` 的 `graphicsLayer`）、`ThreadPage.kt`（吸顶「回复 / 全部 / 只看楼主」避让）、`Search.kt`（`searchStickyHeaderFollowTopBar`）。`FloatingBars.kt`（底栏）继续用 `hiddenFraction`。
+- 新设置项「顶栏固定」：`CustomSettingsPage.kt` 加 `SwitchPref(key = "pin_top_bar")`，默认关，总开关 `hide_bars_on_scroll` 关闭时置灰；`AppPreferencesUtils.kt` 加 `pinTopBar`；`strings.xml` 加 `title_pin_top_bar` / `summary_pin_top_bar`，并把 `summary_hide_bars_on_scroll` 的「向上滚动立即恢复」改成「向上滑动恢复」。
+
+### 验证
+
+- `:app:compileDebugKotlin` / `:app:assembleDebug` → `BUILD SUCCESSFUL`（exit 0）。
+- **模拟器实测**（Pixel_7a，API 37，`sdk_gphone64_x86_64`；用 `uiautomator dump` 取节点 bounds 判定，420dpi 下 72dp≈189px）：
+  - 阈值：动态页上滑 800px → 顶栏「动态」移出语义树（收起）；随后小幅回滑 150px（约 57dp）→ 仍收起；再回滑 200px（累计约 133dp）→ 展开，bounds 回到 `[170,149][276,233]`。对照修复前 12dp 门槛，150px 的回滑早就会把顶栏弹出来。
+  - 顶栏固定（`pin_top_bar=true`）：上滑 800px → 顶栏 bounds 保持 `[170,149][276,233]` 不变，底栏节点移出语义树（收起）；继续下滑 300px → 底栏恢复 `[135,2179][198,2242]`。
+  - 两次装包 + 冷启动（`am force-stop` 后 `am start`）均无 `AndroidRuntime` 异常。
+- 静态核对：`onPostScroll` 仍返回 `Offset.Zero`（不消费滚动）；`topBarHiddenFraction` 只在 `graphicsLayer` 里读（布局高度不变）；`topBarPinned` 用 `mutableStateOf`，切换开关后绘制层立刻重绘；`FloatingBars` 未改。
+- 未覆盖：真机（非模拟器）手感确认；判定依据是语义树 bounds，没有做截图逐像素比对。
+
+### 涉及文件
+
+`ui/widgets/compose/BarsAutoHide.kt`、`ui/widgets/compose/Toolbar.kt`、`ui/widgets/compose/Search.kt`、`ui/widgets/compose/Scaffold.kt`（仅 KDoc 同步 `topBarHiddenFraction`）、`ui/page/thread/ThreadPage.kt`、`ui/page/settings/custom/CustomSettingsPage.kt`、`utils/AppPreferencesUtils.kt`、`res/values/strings.xml`。
 
 ---
 ## 附录 A：调试环境与手法

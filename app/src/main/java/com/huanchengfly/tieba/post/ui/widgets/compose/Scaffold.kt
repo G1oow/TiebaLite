@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
  * 当前页顶栏的实测高度（含状态栏底色带）。
  *
  * 吸顶条（`stickyHeader`）用它算出「被顶栏顶下去多少」：顶栏展开时吸顶条落在顶栏下方，
- * 收起后缩回状态栏下沿，两者随同一个 [BarsAutoHideState.hiddenFraction] 一起运动。
+ * 收起后缩回状态栏下沿，两者随同一个 [BarsAutoHideState.topBarHiddenFraction] 一起运动。
  */
 val LocalTopBarHeight = compositionLocalOf { 0.dp }
 
