@@ -71,6 +71,7 @@
 | [DBG-027](#dbg-027-帖子详情评论与楼中楼左右边距双重叠加过宽) | 2026-11-26 | 帖子详情页中主贴、评论与楼中楼离屏幕左右边界过远、明显偏中心 | 已修复（`e743ab61`） |
 | [DBG-028](#dbg-028-搜索页顶栏遮挡页签不居中帖子卡片未走样式及搜吧分组条多余空隙) | 2026-11-26 | 搜索页历史/联想被顶栏遮挡、「搜贴」页签不居中、搜贴卡片未应用卡片样式、搜吧「相关吧」与页签间多出空隙 | 已修复（`9823ff03`） |
 | [DBG-030](#dbg-030-帖子页滚动时顶栏频繁展开收缩) | 2026-12-03 | 帖子页阅读时小幅回滚就让顶栏反复展开 / 收起，视觉频闪 | 已修复（未提交） |
+| [DBG-031](#dbg-031-剪贴板分享链接的打开帖子提示会漏会卡死一次) | 2026-12-06 | 复制贴吧分享链接切回应用时常不弹「打开帖子」提示，或弹出后点「打开」无反应 | 已修复（未提交） |
 
 ---
 
@@ -1610,6 +1611,70 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 `ui/widgets/compose/BarsAutoHide.kt`、`ui/widgets/compose/Toolbar.kt`、`ui/widgets/compose/Search.kt`、`ui/widgets/compose/Scaffold.kt`（仅 KDoc 同步 `topBarHiddenFraction`）、`ui/page/thread/ThreadPage.kt`、`ui/page/settings/custom/CustomSettingsPage.kt`、`utils/AppPreferencesUtils.kt`、`res/values/strings.xml`。
 
 ---
+
+## DBG-031 剪贴板分享链接的「打开帖子」提示会漏、会卡死一次
+
+**状态**：已修复（未提交）
+
+### 现象
+
+在别的应用复制贴吧分享链接后回到贴吧 Lite，有时不弹提示；弹出来的窗标题是「是否要打开剪贴板中的链接」，分享文本里的帖子标题（`「…」`）不显示，要等接口返回；对话题 / 活动这类链接点「打开」没有任何反应。
+
+### 复现
+
+1. 进任一帖子 → 更多选项 → 「复制链接」（写入 `https://tieba.baidu.com/p/{tid}?see_lz=false`）；
+2. 按 Home 回桌面，再点图标冷启动 → 修复前后都能弹（v5.1.8 正式包实测，见验证）；
+3. 让应用先读一次剪贴板，10 秒内复制新链接再切回 → 修复前**不弹**，且该内容之后不会再弹（时间戳已被记账）；
+4. 帖子页「更多选项」弹层打开时切走再切回 → 活动窗口收不到 `onWindowFocusChanged(true)`，修复前不弹。
+
+### 定位
+
+- 旧实现 `ClipBoardLinkDetector.onActivityStarted` → `decorView.post { checkClipBoard() }`，读之前先 `updateClipBoardHashCode()`。读剪贴板要求应用处于焦点，读空时时间戳已记为已处理，之后同一内容永不重试。
+- `clipBoard` getter 还有 10 秒节流（`System.currentTimeMillis() - lastTimestamp >= 10_000`），窗口内第二次检查直接返回 null，同样会把时间戳记成已处理。
+- `parseLink` 对任何贴吧 URL 都返回 `ClipBoardLink`，而 `openClipBoardLink` 的 `else` 分支是空的（`launchUrl` 被注释）→ 死按钮；URL 正则 `(/[a-zA-Z0-9&%_./-~-]*)?` 不含 `?`，`/f?kw=xxx` 只截到 `/f`，正好落进死分支。
+- `previewInfoStateFlow` 只有写入没有清理，`LaunchedEffect(previewInfo)` 在进程 / 配置恢复后会用旧值再弹。
+- **实测更正**：旧实现并非「从不生效」——设备上 v5.1.8 冷启动能正常弹出。真正的缺陷是上面几条「会漏 / 同一条只判一次 / 点了没反应」。
+
+### 根因
+
+检测链路把「读不到内容」也当成「已处理」：先记时间戳再读、再叠加 10 秒节流，任何一次读空都会让该条链接被永久跳过；同时只挂焦点回调，底部弹层打开时切回拿不到 `onWindowFocusChanged(true)`。弹窗侧另有通用链接死按钮与状态不清两个缺陷。
+
+### 修复
+
+- 新增 `components/ClipBoardLinkParser.kt`（纯 Kotlin，无 Android 依赖）：从 `https?://` 起按 RFC 3986 字符集取 URL（中文 / 全角标点 / 空白自然截断），host 白名单 `tieba.baidu.com` / `tiebac.baidu.com` / `wapp.baidu.com` / `m.tieba.baidu.com`，取 URL 前最后一段 `「…」` 作分享标题，去掉句末孤立 `.` `,` `;`。
+- 重写 `components/ClipBoardLinkDetector.kt`：去掉 `ActivityLifecycleCallbacks`，入口改为 `checkNow(activity)`，由 `MainActivityV2` 的 `onResume` 与 `onWindowFocusChanged(true)` 各 `decorView.post` 一次（双入口 + 延后一帧）；按 `ClipDescription.timestamp` 生成 `lastCheckedKey`，内容没变不读内容（避免 Android 12+ 反复弹系统「已粘贴」提示）；**读不到内容（null）不记账**，下一次触发重试；同一 URL（`lastPromptedUrl`）不重复弹；`previewJob` 持有预览流 Job，`consume()` 取消并清空。
+- `parseLink` 只认 `/p/{id}`（id 可转 Long）、`/f` / `/mo/q/m` 带 `kw`/`word`（吧）、带数字 `kz`（帖子），其余返回 null，不再产出点「打开」无反应的通用链接。
+- `MainActivityV2`：新增 `onResume` / `onWindowFocusChanged` 两个检测入口；弹窗 `onDismiss` 调 `consume()`；标题按链接类型取「打开帖子」/「打开贴吧」。
+- `QuickPreviewUtil`：首帧 `PreviewInfo.title` 改为 `clipBoardLink.title ?: url`；帖子预览标题补 `?: link.title` 兜底。
+- `strings.xml`：`title_dialog_clip_board_tieba_url`（是否要打开剪贴板中的链接）替换为 `title_dialog_clip_board_thread`（打开帖子）/ `title_dialog_clip_board_forum`（打开贴吧）。
+- `App.kt`：移除 `registerActivityLifecycleCallbacks(ClipBoardLinkDetector)` 与对应 import。
+
+### 验证
+
+- `:app:compileDebugKotlin` → `BUILD SUCCESSFUL in 1m 20s`（exit 0）；`:app:assembleDebug` → `BUILD SUCCESSFUL in 43s`（exit 0，`debug-5.2.1(501011).apk` 41,456,435 B；二进制检索 `ClipBoardProbe=False`、`title_dialog_clip_board_thread=True`，确认探针已移除、新串已进包）。
+- `:app:testDebugUnitTest --tests "*ClipBoardLinkParserTest"` → `BUILD SUCCESSFUL`，`TEST-com.huanchengfly.tieba.post.components.ClipBoardLinkParserTest.xml`：`tests=7 failures=0 errors=0`（分享文本、查询串保留、无空格全角括号截断、`http` + 大写 host、句末标点、非贴吧域名、纯文本）。
+- **模拟器实测**（`emulator-5554`，Pixel_7a，API 37，1080×2400；`adb shell cmd clipboard` 在该 API 不存在，剪贴板内容由应用内「复制链接」写入）：
+  - 修复前基线（设备上的 v5.1.8 正式包）：冷启动弹出 `是否要打开剪贴板中的链接 @ [225,1554][855,1629]` + `小黑盒的表情能再唐氏一点吗` + `来自小黑盒笑话吧，共 84 条回复`——旧实现冷启动可用。
+  - 修复后冷启动：`打开帖子 @ [435,1554][646,1629]`、`盒区尊重他人都不会了？ @ [315,1714][782,1775]`、`来自小黑盒笑话吧，共 1 条回复 @ [315,1786][853,1839]`、`打开 @ [497,1992][583,2053]`、`关闭 @ [497,2139][583,2200]`。
+  - 点「打开」（540,2022）→ `THREAD_PAGE=True`（帖子标题、吧名、楼层 `江渝` 均匹配）。
+  - 去重：Home → 重新拉起 → `DIALOG_ON_RELAUNCH=False`。
+  - 关闭：冷启动弹窗后点「关闭」（540,2169）→ `DIALOG_AFTER_CLOSE=False`；再 Home / 拉起 → `DIALOG_AFTER_RELAUNCH=False`。
+  - 底部弹层打开时切回（旧实现漏这条）：探针日志 `checkNow: hasFocus=false` → `read: ts=1796545043694 len=46 text=https://tieba.baidu.com/p/11263348424?see_lz=0` → `check:` → `SWITCHBACK_DIALOG=True`。
+  - 息屏后冷启动读不到剪贴板（返回 null）不记账；点亮后重新拉起仍弹出（`DIALOG_ON_RELAUNCH=True`），证明「读失败不记账、下次重试」生效。
+  - 全程 `logcat` 无 `FATAL EXCEPTION` / `E/AndroidRuntime`。
+- 未覆盖：吧链接（`/f?kw=`）的「打开贴吧」文案只在单测覆盖 URL 解析，未在设备上走一遍；真机（非模拟器）未复测。
+
+### 涉及文件
+
+`components/ClipBoardLinkParser.kt`（新增）、`components/ClipBoardLinkDetector.kt`、`MainActivityV2.kt`、`utils/QuickPreviewUtil.kt`、`App.kt`、`res/values/strings.xml`、`app/src/test/java/com/huanchengfly/tieba/post/components/ClipBoardLinkParserTest.kt`（新增）。
+
+### 遗留
+
+- 未加设置开关（读剪贴板已按时间戳门控）；如需「关闭剪贴板检测」再补 `AppPreferencesUtils.clipboardLinkDetect` + 自定义设置 `SwitchPref`。
+- 通用贴吧链接（话题 / 活动页）不弹窗，需要时再补 `webview` 路由。
+
+---
+
 ## 附录 A：调试环境与手法
 
 这几轮踩过的坑，复用时按此执行可少走弯路。
