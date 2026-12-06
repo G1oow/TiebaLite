@@ -28,8 +28,31 @@ data class GitHubRelease(
         get() = MIN_VERSION_REGEX.find(body)?.groupValues?.get(1)?.toIntOrNull()
 
     /**
-     * 应用内展示用的更新摘要：只取正文第一段（发版说明里那句概述），去掉 markdown 标记后截断到 [maxLen]；
-     * 正文只有列表时退回第一条列表项。完整说明留在 GitHub Release 页，弹窗里只回答「这版改了什么」。
+     * markdown 渲染用的正文：去掉 `min_version:` 这类只给客户端看的约定行。
+     */
+    val changelogBody: String
+        get() = body.lineSequence()
+            .filterNot { it.trim().startsWith("min_version", ignoreCase = true) }
+            .joinToString("\n")
+
+    /**
+     * markdown 渲染用的块列表。正文若自带版本标题（不是 CI 抽取出来的 body），去掉它——
+     * 弹窗标题已经显示版本号，留着就是重复。
+     */
+    val changelogBlocks: List<MarkdownBlock>
+        get() {
+            val blocks = MarkdownLite.parse(changelogBody)
+            val first = blocks.firstOrNull() as? MarkdownBlock.Heading
+            return if (first != null && first.spans.plainText().trim() in setOf(name, tagName)) {
+                blocks.drop(1)
+            } else {
+                blocks
+            }
+        }
+    /**
+     * 纯文本更新摘要：只取正文第一段（发版说明里那句概述），去掉 markdown 标记后截断到 [maxLen]；
+     * 正文只有列表时退回第一条列表项。现在主要作为 [changelogBlocks] 解析不出内容时的兜底
+     * （正文为空等），正常展示走 [UpdateChangelog] 的 markdown 排版。
      */
     fun summary(maxLen: Int = 160): String {
         val lines = body.lineSequence()
