@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 
 /**
- * 更新弹窗 / 关于页内联卡片共享的更新说明渲染（版本名 + changelog 正文）。
+ * 更新弹窗 / 关于页内联卡片共享的更新说明渲染（版本名 + 简短更新摘要）。
  */
 @Composable
 fun UpdateReleaseContent(release: GitHubRelease) {
@@ -27,11 +27,11 @@ fun UpdateReleaseContent(release: GitHubRelease) {
             fontWeight = FontWeight.Bold,
             color = ExtendedTheme.colors.text
         )
-        val changelog = release.changelog()
-        if (changelog.isNotEmpty() && changelog != release.name && changelog != release.tagName) {
+        val summary = release.summary()
+        if (summary.isNotEmpty() && summary != release.name && summary != release.tagName) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = changelog,
+                text = summary,
                 style = MaterialTheme.typography.body2,
                 color = ExtendedTheme.colors.textSecondary,
                 fontSize = 14.sp
