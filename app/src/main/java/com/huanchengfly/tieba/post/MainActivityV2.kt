@@ -295,6 +295,24 @@ class MainActivityV2 : BaseComposeActivity() {
         }
     }
 
+    /**
+     * 剪贴板检测入口之一：窗口拿到焦点时。
+     * 读剪贴板要求应用处于焦点（Android 10+），但底部弹层等场景活动窗口不一定收到焦点回调，
+     * 所以 [onResume] 里也兜一次；重复触发由检测器按剪贴板时间戳去重。
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // 焦点回调里窗口可能还没完成可见性切换，延后一帧再读。
+            window.decorView.post { ClipBoardLinkDetector.checkNow(this) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.post { ClipBoardLinkDetector.checkNow(this) }
+    }
+
     private fun fetchAccount() {
         lifecycleScope.launch(Dispatchers.Main) {
             if (AccountUtil.isLoggedIn()) {
@@ -425,8 +443,17 @@ class MainActivityV2 : BaseComposeActivity() {
 
         Dialog(
             dialogState = dialogState,
+            onDismiss = { ClipBoardLinkDetector.consume() },
             title = {
-                Text(text = stringResource(id = R.string.title_dialog_clip_board_tieba_url))
+                Text(
+                    text = stringResource(
+                        id = if (previewInfo?.clipBoardLink is ClipBoardForumLink) {
+                            R.string.title_dialog_clip_board_forum
+                        } else {
+                            R.string.title_dialog_clip_board_thread
+                        }
+                    )
+                )
             },
             buttons = {
                 DialogPositiveButton(text = stringResource(id = R.string.button_open)) {

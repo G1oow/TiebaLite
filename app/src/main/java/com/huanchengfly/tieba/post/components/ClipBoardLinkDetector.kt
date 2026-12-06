@@ -1,140 +1,111 @@
 package com.huanchengfly.tieba.post.components
 
 import android.app.Activity
-import android.app.Application
 import android.net.Uri
-import android.os.Bundle
-import com.huanchengfly.tieba.post.App
 import com.huanchengfly.tieba.post.MainActivityV2
-import com.huanchengfly.tieba.post.activities.BaseActivity
 import com.huanchengfly.tieba.post.arch.collectIn
 import com.huanchengfly.tieba.post.utils.QuickPreviewUtil
 import com.huanchengfly.tieba.post.utils.getClipBoardText
 import com.huanchengfly.tieba.post.utils.getClipBoardTimestamp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import org.intellij.lang.annotations.RegExp
-import java.util.regex.Pattern
 
 open class ClipBoardLink(
     val url: String,
+    val title: String? = null,
 )
 
 class ClipBoardForumLink(
     url: String,
     val forumName: String,
-) : ClipBoardLink(url)
+    title: String? = null,
+) : ClipBoardLink(url, title)
 
 class ClipBoardThreadLink(
     url: String,
     val threadId: String,
-) : ClipBoardLink(url)
+    title: String? = null,
+) : ClipBoardLink(url, title)
 
-object ClipBoardLinkDetector : Application.ActivityLifecycleCallbacks {
+/**
+ * 剪贴板贴吧链接检测。
+ *
+ * 读剪贴板要求应用处于焦点：Android 10+ 在应用没有焦点时 `getPrimaryClip()` 直接返回 null。
+ * 入口是 [checkNow]，由 `MainActivityV2` 的 `onResume` 与 `onWindowFocusChanged` 触发
+ * （底部弹层等场景活动窗口拿不到焦点回调，只靠焦点回调会漏）。
+ */
+object ClipBoardLinkDetector {
     private val mutablePreviewInfoStateFlow = MutableStateFlow<QuickPreviewUtil.PreviewInfo?>(null)
     val previewInfoStateFlow
         get() = mutablePreviewInfoStateFlow.asStateFlow()
 
-    private var clipBoardHash: String? = null
-    private var lastTimestamp: Long = 0L
-    private fun updateClipBoardHashCode() {
-        clipBoardHash = getClipBoardHash()
+    /**
+     * 已处理过的剪贴板版本（`ClipDescription.timestamp`）。
+     * 内容没变就不再读剪贴板内容，避免 Android 12+ 每次聚焦都弹系统「已粘贴」提示。
+     */
+    private var lastCheckedKey: String? = null
+
+    /** 已经弹过窗的链接，避免同一内容反复打扰。 */
+    private var lastPromptedUrl: String? = null
+
+    private var previewJob: Job? = null
+
+    fun checkNow(activity: Activity) {
+        if (activity !is MainActivityV2 || activity.isFinishing) return
+        checkClipBoard(activity)
     }
 
-    private fun getClipBoardHash(): String {
-        return "$clipBoardTimestamp"
+    /** 弹窗关闭后清空状态，避免进程/配置恢复时拿旧值重弹。 */
+    fun consume() {
+        previewJob?.cancel()
+        previewJob = null
+        mutablePreviewInfoStateFlow.value = null
     }
 
-    private val clipBoard: String?
-        get() {
-            val timestamp = System.currentTimeMillis()
-            return if (timestamp - lastTimestamp >= 10 * 1000L) {
-                lastTimestamp = timestamp
-                App.INSTANCE.getClipBoardText()
-            } else {
-                null
-            }
-        }
-
-    private val clipBoardTimestamp: Long
-        get() = App.INSTANCE.getClipBoardTimestamp()
-
-    private fun isTiebaDomain(host: String?): Boolean {
-        return host != null && (host.equals("wapp.baidu.com", ignoreCase = true) ||
-                host.equals("tieba.baidu.com", ignoreCase = true) ||
-                host.equals("tiebac.baidu.com", ignoreCase = true))
+    private fun checkClipBoard(activity: MainActivityV2) {
+        val context = activity.applicationContext
+        val timestamp = context.getClipBoardTimestamp()
+        if (timestamp != 0L && "t:$timestamp" == lastCheckedKey) return
+        // 读失败（如 OEM 限制）时不记账，留给下一次获得焦点重试。
+        val text = runCatching { context.getClipBoardText() }.getOrElse { return }
+        if (text == null) return
+        lastCheckedKey = if (timestamp != 0L) "t:$timestamp" else "h:${text.hashCode()}"
+        if (text.isBlank()) return
+        val parsed = ClipBoardLinkParser.parse(text) ?: return
+        val link = parseLink(parsed.url, parsed.title) ?: return
+        if (link.url == lastPromptedUrl) return
+        lastPromptedUrl = link.url
+        previewJob?.cancel()
+        previewJob = QuickPreviewUtil.getPreviewInfoFlow(activity, link, activity.lifecycle)
+            .collectIn(activity) { mutablePreviewInfoStateFlow.value = it }
     }
 
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-
-    override fun onActivityStarted(activity: Activity) {
-        activity.window.decorView.post { checkClipBoard(activity) }
-    }
-
-    private fun parseLink(url: String): ClipBoardLink? {
+    /**
+     * 只认能真正打开的链接：帖子 `/p/{id}`、吧 `/f?kw=` / `/mo/q/m?kz=`。
+     * 其它贴吧页面（话题、活动等）不返回，避免弹出点「打开」却没有任何反应的窗。
+     */
+    private fun parseLink(url: String, title: String?): ClipBoardLink? {
         val uri = Uri.parse(url)
-        if (!isTiebaDomain(uri.host)) {
-            return null
-        }
-        val path = uri.path
+        val path = uri.path.orEmpty()
         return when {
-            path.isNullOrEmpty() -> null
-            path.startsWith("/p/") -> ClipBoardThreadLink(url, path.substring(3))
+            path.startsWith("/p/") -> {
+                val threadId = path.removePrefix("/p/").substringBefore('/').toLongOrNull()
+                threadId?.let { ClipBoardThreadLink(url, it.toString(), title) }
+            }
+
             path.equals("/f", ignoreCase = true) || path.equals("/mo/q/m", ignoreCase = true) -> {
-                val kw = uri.getQueryParameter("kw")
-                val word = uri.getQueryParameter("word")
-                val kz = uri.getQueryParameter("kz")
-                kw?.let { ClipBoardForumLink(url, it) }
-                    ?: (word?.let { ClipBoardForumLink(url, it) }
-                        ?: kz?.let { ClipBoardThreadLink(url, it) })
-            }
-
-            else -> ClipBoardLink(url)
-        }
-    }
-
-    override fun onActivityResumed(activity: Activity) {}
-
-    private fun checkClipBoard(activity: Activity) {
-        if (activity !is BaseActivity) return
-        if (clipBoardHash == getClipBoardHash()) {
-            mutablePreviewInfoStateFlow.value = null
-            return
-        }
-        updateClipBoardHashCode()
-        val clipBoardText = clipBoard
-        if (clipBoardText != null) {
-            @RegExp val regex =
-                "((http|https)://)(([a-zA-Z0-9._-]+\\.[a-zA-Z]{2,6})|([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}))(:[0-9]{1,4})*(/[a-zA-Z0-9&%_./-~-]*)?"
-            val pattern = Pattern.compile(regex)
-            val matcher = pattern.matcher(clipBoardText)
-            if (matcher.find()) {
-                val url = matcher.group()
-                val link = parseLink(url)
-                if (link != null) {
-                    if (activity is MainActivityV2) {
-                        activity.launch {
-                            QuickPreviewUtil.getPreviewInfoFlow(
-                                activity,
-                                link,
-                                activity.lifecycle
-                            ).collectIn(activity) {
-                                mutablePreviewInfoStateFlow.value = it
-                            }
-                        }
-                    }
+                val forumName = uri.getQueryParameter("kw") ?: uri.getQueryParameter("word")
+                if (forumName != null) {
+                    ClipBoardForumLink(url, forumName, title)
+                } else {
+                    uri.getQueryParameter("kz")
+                        ?.toLongOrNull()
+                        ?.let { ClipBoardThreadLink(url, it.toString(), title) }
                 }
-            } else {
-                mutablePreviewInfoStateFlow.value = null
             }
-        } else {
-            mutablePreviewInfoStateFlow.value = null
+
+            else -> null
         }
     }
-
-    override fun onActivityPaused(activity: Activity) {}
-    override fun onActivityStopped(activity: Activity) {}
-    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-    override fun onActivityDestroyed(activity: Activity) {}
 }

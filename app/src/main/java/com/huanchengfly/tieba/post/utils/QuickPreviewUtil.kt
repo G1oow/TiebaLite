@@ -126,7 +126,7 @@ object QuickPreviewUtil {
                 PreviewInfo(
                     clipBoardLink = link,
                     url = link.url,
-                    title = it.data_?.thread?.title,
+                    title = it.data_?.thread?.title ?: link.title,
                     subtitle = context.getString(
                         R.string.subtitle_quick_preview_thread,
                         it.data_?.forum?.name,
@@ -210,7 +210,7 @@ object QuickPreviewUtil {
             PreviewInfo(
                 clipBoardLink = clipBoardLink,
                 url = clipBoardLink.url,
-                title = clipBoardLink.url,
+                title = clipBoardLink.title ?: clipBoardLink.url,
                 subtitle = context.getString(R.string.subtitle_link),
                 icon = Icon(R.drawable.ic_link)
             )
