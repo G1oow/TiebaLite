@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -16,27 +16,21 @@ import androidx.compose.ui.unit.sp
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 
 /**
- * 更新弹窗 / 关于页内联卡片共享的更新说明渲染（版本名 + 简短更新摘要）。
+ * 更新弹窗 / 关于页内联卡片共享的更新说明渲染（版本名 + markdown 排版的完整说明）。
  */
 @Composable
 fun UpdateReleaseContent(release: GitHubRelease) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = release.name.ifEmpty { release.tagName },
-            style = MaterialTheme.typography.body1,
+            style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
             color = ExtendedTheme.colors.text
         )
-        val summary = release.summary()
-        if (summary.isNotEmpty() && summary != release.name && summary != release.tagName) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.body2,
-                color = ExtendedTheme.colors.textSecondary,
-                fontSize = 14.sp
-            )
-        }
+        UpdateChangelog(
+            release = release,
+            modifier = Modifier.padding(top = 8.dp)
+        )
     }
 }
 
@@ -49,17 +43,17 @@ fun UpdateDownloadProgress(downloaded: Long, total: Long) {
         if (total > 0) {
             val progress = (downloaded.toFloat() / total).coerceIn(0f, 1f)
             LinearProgressIndicator(
-                progress = progress,
+                progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp),
                 color = ExtendedTheme.colors.accent,
-                backgroundColor = ExtendedTheme.colors.text.copy(alpha = 0.1f)
+                trackColor = ExtendedTheme.colors.text.copy(alpha = 0.1f)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "${formatBytes(downloaded)} / ${formatBytes(total)}",
-                style = MaterialTheme.typography.caption,
+                style = MaterialTheme.typography.bodySmall,
                 color = ExtendedTheme.colors.textSecondary,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
@@ -69,7 +63,7 @@ fun UpdateDownloadProgress(downloaded: Long, total: Long) {
                     .fillMaxWidth()
                     .height(4.dp),
                 color = ExtendedTheme.colors.accent,
-                backgroundColor = ExtendedTheme.colors.text.copy(alpha = 0.1f)
+                trackColor = ExtendedTheme.colors.text.copy(alpha = 0.1f)
             )
         }
     }

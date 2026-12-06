@@ -210,6 +210,7 @@ M2 存量热点（按文件数，`import` 计数）：
 - [x] 阶段 2b — `Toolbar.kt`（`fb07d191`）
 - [x] 阶段 2c — `Tabs.kt`（M3 `SecondaryTabRow` / `SecondaryScrollableTabRow` + 桥接；10 个页签视图浅色 / 深色前后一致）
 - [ ] 阶段 2d — `Dialogs` / `Texts` / `Buttons` / `FeedCard`
+  - [x] 其中的 `update/`：`UpdateDialog.kt` / `UpdateContent.kt` 的 `Text` / `LinearProgressIndicator` / `MaterialTheme.typography` 已换 M3（随「更新日志渲染 markdown」一并做完，`UpdateChangelog.kt` 为纯 M3 新组件）
 - [ ] 阶段 2e — 其它 M2 小件
 - [x] 阶段 3a — 下拉刷新统一（`PullRefresh` + M3 `PullToRefreshBox`，17 个调用点；下拉指示器移入栏下沿）
 - [ ] 阶段 3b — 主界面导航 M2 → M3
