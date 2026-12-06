@@ -192,9 +192,9 @@ class VersionCompatTest {
             apkDigest = null
         )
         assertEquals(400005, release.minVersion)
-        // 约定行不出现在展示用 changelog
-        assertFalse(release.changelog().contains("min_version"))
-        assertTrue(release.changelog().contains("更新内容"))
+        // 约定行不出现在应用内摘要
+        assertFalse(release.summary().contains("min_version"))
+        assertTrue(release.summary().contains("更新内容"))
     }
 
     @Test

@@ -28,20 +28,43 @@ data class GitHubRelease(
         get() = MIN_VERSION_REGEX.find(body)?.groupValues?.get(1)?.toIntOrNull()
 
     /**
-     * 展示用的更新说明（去掉约定行后的正文，截断到 [maxLen]）。
+     * 应用内展示用的更新摘要：只取正文第一段（发版说明里那句概述），去掉 markdown 标记后截断到 [maxLen]；
+     * 正文只有列表时退回第一条列表项。完整说明留在 GitHub Release 页，弹窗里只回答「这版改了什么」。
      */
-    fun changelog(maxLen: Int = 600): String {
-        val cleaned = body
-            .lineSequence()
-            .filterNot { it.trim().startsWith("min_version") }
-            .joinToString("\n")
-            .trim()
-        if (cleaned.isEmpty()) return name.ifEmpty { tagName }
-        return if (cleaned.length <= maxLen) cleaned else cleaned.take(maxLen) + "…"
+    fun summary(maxLen: Int = 160): String {
+        val lines = body.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filterNot { it.startsWith("min_version", ignoreCase = true) }
+            .toList()
+        val paragraph = lines.takeWhile { !it.isListItem() }
+            .joinToString(" ")
+            .stripMarkdown()
+        val text = paragraph.ifEmpty {
+            lines.firstOrNull { it.isListItem() }?.stripMarkdown().orEmpty()
+        }
+        if (text.isEmpty()) return name.ifEmpty { tagName }
+        return if (text.length <= maxLen) text else text.take(maxLen).trimEnd() + "…"
     }
+
+    private fun String.isListItem(): Boolean =
+        startsWith("- ") || startsWith("* ") || startsWith("+ ") || LIST_ITEM_REGEX.matches(this)
+
+    private fun String.stripMarkdown(): String = replace(BOLD_REGEX, "$1")
+        .replace(INLINE_CODE_REGEX, "$1")
+        .replace(STRIKE_REGEX, "$1")
+        .replace(LEADING_MARKER_REGEX, "")
+        .replace(WHITESPACE_REGEX, " ")
+        .trim()
 
     companion object {
         private val MIN_VERSION_REGEX = Regex("""min_version\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+        private val LIST_ITEM_REGEX = Regex("""^\d+\.\s""")
+        private val BOLD_REGEX = Regex("""\*\*(.+?)\*\*""")
+        private val INLINE_CODE_REGEX = Regex("""`([^`]+)`""")
+        private val STRIKE_REGEX = Regex("""~~(.+?)~~""")
+        private val LEADING_MARKER_REGEX = Regex("""^[>#\s]*[-*+]?\s*""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
 
         /**
          * 从 assets 中按约定挑选 release-*.apk 资产（并要求文件名含 versionName，避免误选 debug 包）。
