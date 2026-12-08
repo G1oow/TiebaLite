@@ -132,55 +132,21 @@ private fun UpdateLineDialog(
             DialogNegativeButton(text = stringResource(id = R.string.button_cancel))
         }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            // 自动项：选中即回到「测速选优」
-            LineRow(
-                title = stringResource(id = R.string.title_update_line_auto),
-                subtitle = stringResource(id = R.string.summary_update_line_auto),
-                trailing = null,
-                selected = selected == null,
-                onClick = {
-                    onSelect(null)
-                    dismiss()
-                }
-            )
-            HorizontalDivider(color = ExtendedTheme.colors.text.copy(alpha = 0.12f))
-            UpdateLine.entries.forEach { line ->
-                // 没测过时不显示延迟：把「未测速」标成「不可用」会误导用户以为线路坏了。
-                val latencyText = when {
-                    testing -> null
-                    speedTestState is LineSpeedTestState.Idle -> null
-                    else -> latencyByLine[line]?.let { latency ->
-                        stringResource(id = R.string.text_update_line_latency, latency.toInt())
-                    } ?: stringResource(id = R.string.text_update_line_unavailable)
-                }
-                LineRow(
-                    title = stringResource(id = line.labelRes()),
-                    subtitle = if (line.proxiesApi) {
-                        null
-                    } else {
-                        stringResource(id = R.string.text_update_line_download_only)
-                    },
-                    trailing = latencyText,
-                    selected = selected == line,
-                    onClick = {
-                        onSelect(line)
-                        dismiss()
-                    }
-                )
-            }
-            HorizontalDivider(color = ExtendedTheme.colors.text.copy(alpha = 0.12f))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 测速按钮固定在顶部、不随列表滚动：它是「刷新这份列表」的动作，
+            // 放列表末尾时用户得先滚到底才能点，与操作顺序相反。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .padding(start = 24.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = stringResource(id = R.string.summary_update_line_auto),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ExtendedTheme.colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
                 if (testing) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
@@ -193,6 +159,7 @@ private fun UpdateLineDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = ExtendedTheme.colors.textSecondary
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                 } else {
                     TextButton(onClick = onSpeedTest) {
                         Icon(
@@ -208,6 +175,50 @@ private fun UpdateLineDialog(
                             fontSize = 13.sp
                         )
                     }
+                }
+            }
+            HorizontalDivider(color = ExtendedTheme.colors.text.copy(alpha = 0.12f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // 自动项：选中即回到「测速选优」
+                LineRow(
+                    title = stringResource(id = R.string.title_update_line_auto),
+                    subtitle = null,
+                    trailing = null,
+                    selected = selected == null,
+                    onClick = {
+                        onSelect(null)
+                        dismiss()
+                    }
+                )
+                HorizontalDivider(color = ExtendedTheme.colors.text.copy(alpha = 0.12f))
+                UpdateLine.entries.forEach { line ->
+                    // 没测过时不显示延迟：把「未测速」标成「不可用」会误导用户以为线路坏了。
+                    val latencyText = when {
+                        testing -> null
+                        speedTestState is LineSpeedTestState.Idle -> null
+                        else -> latencyByLine[line]?.let { latency ->
+                            stringResource(id = R.string.text_update_line_latency, latency.toInt())
+                        } ?: stringResource(id = R.string.text_update_line_unavailable)
+                    }
+                    LineRow(
+                        title = stringResource(id = line.labelRes()),
+                        subtitle = if (line.proxiesApi) {
+                            null
+                        } else {
+                            stringResource(id = R.string.text_update_line_download_only)
+                        },
+                        trailing = latencyText,
+                        selected = selected == line,
+                        onClick = {
+                            onSelect(line)
+                            dismiss()
+                        }
+                    )
                 }
             }
         }
