@@ -58,6 +58,7 @@ import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.api.models.SearchThreadBean
 import com.huanchengfly.tieba.post.arch.BaseComposeActivity
 import com.huanchengfly.tieba.post.ui.common.PbContentText
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
 import com.huanchengfly.tieba.post.ui.utils.topBarInsetsHeight
@@ -311,11 +312,13 @@ fun SearchThreadItem(
         },
         classicAction = {
             Row(modifier = Modifier.fillMaxWidth()) {
-                ThreadReplyBtn(
-                    replyNum = replyNum,
-                    onClick = {},
-                    modifier = Modifier.weight(1f)
-                )
+                if (!rememberReplyDisabled()) {
+                    ThreadReplyBtn(
+                        replyNum = replyNum,
+                        onClick = {},
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 ThreadAgreeBtn(
                     hasAgree = false,

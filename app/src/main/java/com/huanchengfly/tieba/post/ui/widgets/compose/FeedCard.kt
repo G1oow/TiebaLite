@@ -83,6 +83,7 @@ import com.huanchengfly.tieba.post.findActivity
 import com.huanchengfly.tieba.post.goToActivity
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.windowsizeclass.WindowWidthSizeClass
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import com.huanchengfly.tieba.post.ui.page.photoview.PhotoViewActivity
 import com.huanchengfly.tieba.post.ui.utils.getPhotoViewData
 import com.huanchengfly.tieba.post.ui.widgets.compose.video.DefaultVideoPlayerController
@@ -939,6 +940,7 @@ fun FeedCard(
     dislikeAction: @Composable () -> Unit = {},
 ) {
     val style = rememberFeedCardStyle()
+    val replyDisabled = rememberReplyDisabled()
     val author = remember(item) { item.getNullableImmutable { author } }
     val forumInfo = remember(item) { item.getNullableImmutable { forumInfo } }
     StyledFeedCardBody(
@@ -1006,11 +1008,13 @@ fun FeedCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                ThreadReplyBtn(
-                    replyNum = item.get { replyNum },
-                    onClick = { onClickReply(item.get()) },
-                    modifier = Modifier.weight(1f)
-                )
+                if (!replyDisabled) {
+                    ThreadReplyBtn(
+                        replyNum = item.get { replyNum },
+                        onClick = { onClickReply(item.get()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 ThreadAgreeBtn(
                     hasAgree = item.get { agree?.hasAgree == 1 },
@@ -1034,6 +1038,7 @@ fun FeedCard(
     onClickForum: (name: String) -> Unit = {},
     onClickOriginThread: (OriginThreadInfo) -> Unit = {},
 ) {
+    val replyDisabled = rememberReplyDisabled()
     val style = rememberFeedCardStyle()
     val forumName = item.get { forum_name }
     StyledFeedCardBody(
@@ -1102,11 +1107,13 @@ fun FeedCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                ThreadReplyBtn(
-                    replyNum = item.get { reply_num },
-                    onClick = { onClickReply(item.get()) },
-                    modifier = Modifier.weight(1f)
-                )
+                if (!replyDisabled) {
+                    ThreadReplyBtn(
+                        replyNum = item.get { reply_num },
+                        onClick = { onClickReply(item.get()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 ThreadAgreeBtn(
                     hasAgree = item.get { agree?.hasAgree == 1 },

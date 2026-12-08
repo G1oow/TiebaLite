@@ -97,6 +97,7 @@ import com.huanchengfly.tieba.post.pxToDpFloat
 import com.huanchengfly.tieba.post.toMD5
 import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import com.huanchengfly.tieba.post.ui.page.reply.ReplyPanelType.EMOJI
 import com.huanchengfly.tieba.post.ui.page.reply.ReplyPanelType.IMAGE
 import com.huanchengfly.tieba.post.ui.page.reply.ReplyPanelType.NONE
@@ -154,6 +155,11 @@ fun ReplyDialog(
     args: ReplyArgs,
     state: DialogState = rememberDialogState(),
 ) {
+    // 兜底：开关关闭回帖后，任何残留入口（深链、草稿、旧路由）都不应再打开回帖面板。
+    if (rememberReplyDisabled()) {
+        LaunchedEffect(Unit) { state.show = false }
+        return
+    }
     BaseDialog(
         dialogState = state,
         imePadding = false,
@@ -766,6 +772,11 @@ fun ReplyPage(
     tbs: String? = null,
     viewModel: ReplyViewModel = pageViewModel(),
 ) {
+    // 兜底：深链或历史路由直达回帖页时，开关为关闭状态就直接退栈。
+    if (rememberReplyDisabled()) {
+        LaunchedEffect(Unit) { navigator.popBackStack() }
+        return
+    }
     ReplyPageContent(
         viewModel = viewModel,
         onBack = { navigator.popBackStack() },

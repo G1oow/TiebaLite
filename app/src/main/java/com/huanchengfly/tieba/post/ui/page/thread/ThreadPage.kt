@@ -126,6 +126,7 @@ import com.huanchengfly.tieba.post.toJson
 import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.PbContentRender
 import com.huanchengfly.tieba.post.ui.common.PbContentText
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.invertChipBackground
 import com.huanchengfly.tieba.post.ui.common.theme.compose.invertChipContent
@@ -1688,6 +1689,8 @@ private fun BottomBar(
     hasAgreed: Boolean = false,
     agreeNum: Long = 0,
 ) {
+    // 底栏是唯一常驻的回帖入口：开关在设置里切换后要立刻消失，所以订阅 DataStore 而不是读缓存。
+    val replyDisabled = rememberReplyDisabled()
     FloatingBottomBar(color = floatingBarColor(ExtendedTheme.colors.threadBottomBar)) {
         Row(
             modifier = Modifier
@@ -1697,7 +1700,7 @@ private fun BottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (user.get { is_login } == 1 && !LocalContext.current.appPreferences.hideReply) {
+            if (user.get { is_login } == 1 && !replyDisabled) {
                 Avatar(
                     data = StringUtil.getAvatarUrl(user.get { portrait }),
                     size = Sizes.Tiny,
@@ -1827,6 +1830,7 @@ fun PostCard(
         post.agree?.diffAgreeNum ?: 0L
     }
     val menuState = rememberMenuState()
+    val replyDisabled = rememberReplyDisabled()
     BlockableContent(
         blocked = blocked,
         blockedTip = {
@@ -1848,9 +1852,9 @@ fun PostCard(
             indication = null,
             onClick = {
                 onReplyClick(post)
-            }.takeIf { !context.appPreferences.hideReply },
+            }.takeIf { !replyDisabled },
             menuContent = {
-                if (!context.appPreferences.hideReply) {
+                if (!replyDisabled) {
                     DropdownMenuItem(
                         onClick = {
                             onReplyClick(post)
@@ -2038,7 +2042,7 @@ fun PostCard(
                         }
                     }
 
-                    if (!isFirstFloor && commentStyle == ThreadCommentStyle.COMPACT_QUOTE && !immersiveMode && !context.appPreferences.hideReply) {
+                    if (!isFirstFloor && commentStyle == ThreadCommentStyle.COMPACT_QUOTE && !immersiveMode && !replyDisabled) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2091,10 +2095,11 @@ private fun SubPostItem(
     val navigator = LocalNavigator.current
     val coroutineScope = rememberCoroutineScope()
     val menuState = rememberMenuState()
+    val replyDisabled = rememberReplyDisabled()
     LongClickMenu(
         menuState = menuState,
         menuContent = {
-            if (!context.appPreferences.hideReply) {
+            if (!replyDisabled) {
                 DropdownMenuItem(
                     onClick = {
                         onReplyClick?.invoke(subPostList.get())

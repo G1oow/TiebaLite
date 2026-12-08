@@ -72,6 +72,7 @@
 | [DBG-028](#dbg-028-搜索页顶栏遮挡页签不居中帖子卡片未走样式及搜吧分组条多余空隙) | 2026-11-26 | 搜索页历史/联想被顶栏遮挡、「搜贴」页签不居中、搜贴卡片未应用卡片样式、搜吧「相关吧」与页签间多出空隙 | 已修复（`9823ff03`） |
 | [DBG-030](#dbg-030-帖子页滚动时顶栏频繁展开收缩) | 2026-12-03 | 帖子页阅读时小幅回滚就让顶栏反复展开 / 收起，视觉频闪 | 已修复（未提交） |
 | [DBG-031](#dbg-031-剪贴板分享链接的打开帖子提示会漏会卡死一次) | 2026-12-06 | 复制贴吧分享链接切回应用时常不弹「打开帖子」提示，或弹出后点「打开」无反应 | 已修复（`ee97e87e`） |
+| [DBG-032](#dbg-032-关闭回帖功能后仍能从信息流卡片与旧路由进入回帖) | 2026-12-06 | 开启「隐藏回贴入口」后信息流卡片评论按钮仍在，且切换开关需重建页面才生效 | 已修复（未提交，模拟器已实测） |
 
 ---
 
@@ -1672,6 +1673,64 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 
 - 未加设置开关（读剪贴板已按时间戳门控）；如需「关闭剪贴板检测」再补 `AppPreferencesUtils.clipboardLinkDetect` + 自定义设置 `SwitchPref`。
 - 通用贴吧链接（话题 / 活动页）不弹窗，需要时再补 `webview` 路由。
+
+---
+
+## DBG-032 关闭回帖功能后仍能从信息流卡片与旧路由进入回帖
+
+### 现象
+
+设置里开启「隐藏回贴入口」后，帖子页 / 楼中楼 / 子楼页的入口消失，但：
+
+1. 首页推荐、关注、热榜、吧内帖子列表、搜索结果的卡片底部仍有「评论」按钮，点了直接跳转帖子（观感上就是回帖入口没关）；
+2. 开关切换后必须等页面重建才生效（`appPreferences.hideReply` 是 DataStore 缓存委托，组合期只拿快照）；
+3. 深链 / 草稿 / 历史路由仍可直接打开回帖页与回帖面板。
+
+### 复现
+
+设置 → 个性化 → 开启该开关 → 返回首页（不重建 Activity）→ 信息流卡片评论按钮仍在；点进帖子页后底栏回帖输入框也仍在，直到退出重进。
+
+### 定位
+
+- 开关读取全部走 `context.appPreferences.hideReply`（缓存委托），不在 Compose 快照体系内，切换开关不触发重组。
+- 卡片底栏三套样式（`ElevatedFeedFooter` / `MinimalFeedFooter` / `TonalCapsuleFeedFooter`）与 CLASSIC 的 `ThreadReplyBtn` 都没有读该开关。
+- `Routes.REPLY` 与 `ReplyDialog` 没有开关兜底。
+
+### 根因
+
+「回帖」入口散落在 6 处（帖子页底栏、楼层点击/长按菜单、楼中楼、子楼页底栏与子楼项、信息流卡片底栏、搜索卡片底栏），原开关只覆盖了前 3 处，且读取方式不是响应式。
+
+### 修复
+
+- 新增 `ui/common/ReplyPreference.kt`：`ReplyDisabledPrefKey`（沿用 `hideReply` 键值，不丢用户既有选择）、`LocalReplyDisabled`（Activity 级共享，避免每个卡片各订阅一次 DataStore）、`rememberReplyDisabled()`（`rememberPreferenceAsState` 订阅，切换开关立即生效）。
+- `BaseComposeActivity` 统一订阅后通过 `LocalReplyDisabled` 下发。
+- 补齐入口：帖子页底栏 / 楼层点击 / 楼层长按菜单 / 「点击卡片回复本楼」提示、楼中楼长按菜单、子楼页底栏与子楼项、三套卡片底栏的评论按钮、CLASSIC 与搜索卡片的 `ThreadReplyBtn`。
+- `ReplyPage` 与 `ReplyDialog` 加兜底：开关关闭时直接退栈 / 关闭面板，覆盖深链、草稿、旧路由。
+- 设置项文案改为「关闭回帖功能」并补 summary（`strings.xml`）。
+
+### 验证
+
+- `.\gradlew.bat --no-daemon :app:compileDebugKotlin --console=plain` → `BUILD SUCCESSFUL`（exit 0）。
+- 静态核对：`grep hideReply` 在 `app/src/main` 下只剩 `AppPreferencesUtils.kt` 的声明与 `ReplyPreference.kt` 的键常量；所有 UI 入口均改为读 `rememberReplyDisabled()`。
+- **模拟器实测**（Pixel_7a，API 37，1080×2400，density 420；`uiautomator dump` 取 `content-desc` / `bounds` 判定）：
+  - 开关文案：设置 → 使用习惯 → 「关闭回帖功能」+ summary「关闭后所有页面都不再提供回帖入口，点击楼层也不再进入回帖」，均正确渲染。
+  - 开关持久化：`hideReply` 在 `app_preferences.preferences_pb` 中从 `\b\1`（true）切到 `\b\0`（false）再切回 `\b\1`，与 UI 一致。
+  - 动态页信息流：关闭时卡片底栏 `content-desc` 只有「分享 / 赞」；打开后同一批节点恢复「分享 / 评论 / 赞」（截图对比 `feed-off.png` / `feed-on.png`）。
+  - **免重启生效**：在设置页开启开关后直接返回动态页，评论按钮当次即消失（无需重建 Activity），证明 `rememberPreferenceAsState` 订阅路径生效。
+  - 帖子页：底栏只剩「点赞 / 更多选项」，回帖输入框（`tip_reply_thread`）消失；点楼层正文不再弹「建议使用官方途径回贴」提示，也不进入回帖面板；长按菜单只剩「复制 / 举报 / 收藏到此楼」，「回复」项消失。
+  - 吧内帖子列表页：卡片底栏只剩「转发 / 点赞」；右下角「+」发帖按钮保留（发帖不属于回帖，符合预期）。
+  - 开关关闭（基线）复测：点楼层正文会正常弹出风险提示（「使用官方客户端回贴 / 无视风险，继续回贴 / 放弃回贴」），说明开关关闭时回帖链路完好、未被误伤。
+  - 稳定性：连续操作约 30 分钟后 `pidof com.huanchengfly.tieba.post.debug` 仍存活，`logcat` 无本应用 FATAL（其余 `IllegalStateException` 来自 Finsky / Docs / Settings）。
+- 未覆盖：楼中楼页与搜索页的「评论」按钮未单独截图取证（代码路径与信息流卡片同属 `FeedCardStyle` / `Search.kt`，已由同一开关控制）；真机手感未测。
+
+### 涉及文件
+
+`ui/common/ReplyPreference.kt`（新增）、`arch/BaseComposeActivity.kt`、`ui/page/reply/ReplyPage.kt`、`ui/page/thread/ThreadPage.kt`、`ui/page/subposts/SubPostsPage.kt`、`ui/widgets/compose/FeedCard.kt`、`ui/widgets/compose/FeedCardStyle.kt`、`ui/widgets/compose/Search.kt`、`ui/page/settings/habit/HabitSettingsPage.kt`、`res/values/strings.xml`。
+
+### 遗留
+
+- 关注页 / 热榜 / 推荐页的 `onClickReply` 回调本身指向「打开帖子」，关闭后按钮隐藏，回调保留不影响。
+- 楼中楼页与搜索页的「评论」按钮未单独截图取证，代码路径与已实测的信息流卡片同源。
 
 ---
 

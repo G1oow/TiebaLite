@@ -41,6 +41,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
 import com.huanchengfly.tieba.post.utils.isPhotoPickerAvailable
+import com.huanchengfly.tieba.post.ui.common.ReplyDisabledPrefKey
 import androidx.navigation.NavHostController
 
 @OptIn(ExperimentalMaterialApi::class, ExperimentalComposeUiApi::class)
@@ -315,8 +316,9 @@ fun HabitSettingsPage(
             }
             prefsItem {
                 SwitchPref(
-                    key = "hideReply",
+                    key = ReplyDisabledPrefKey,
                     title = stringResource(id = R.string.title_hide_reply),
+                    summary = stringResource(id = R.string.summary_hide_reply),
                     defaultChecked = false,
                 ) {
                     LeadingIcon {
