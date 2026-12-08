@@ -55,26 +55,17 @@ import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.huanchengfly.tieba.post.BuildConfig
 import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.arch.hiltViewModel
-import com.huanchengfly.tieba.post.rememberPreferenceAsState
 import com.huanchengfly.tieba.post.toastShort
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.widgets.compose.BackNavigationIcon
-import com.huanchengfly.tieba.post.ui.widgets.compose.Dialog
-import com.huanchengfly.tieba.post.ui.widgets.compose.DialogNegativeButton
-import com.huanchengfly.tieba.post.ui.widgets.compose.DialogState
 import com.huanchengfly.tieba.post.ui.widgets.compose.MyScaffold
 import com.huanchengfly.tieba.post.ui.widgets.compose.TitleCentredToolbar
-import com.huanchengfly.tieba.post.ui.widgets.compose.picker.ListSinglePicker
-import com.huanchengfly.tieba.post.ui.widgets.compose.rememberDialogState
 import com.huanchengfly.tieba.post.update.UpdateDownloadProgress
-import com.huanchengfly.tieba.post.update.UpdateLine
 import com.huanchengfly.tieba.post.update.UpdateSource
 import com.huanchengfly.tieba.post.update.UpdateUiState
 import com.huanchengfly.tieba.post.update.UpdateViewModel
 import com.huanchengfly.tieba.post.utils.appPreferences
 import androidx.compose.runtime.collectAsState
-import androidx.datastore.preferences.core.stringPreferencesKey
-import kotlinx.collections.immutable.toImmutableList
 
 /**
  * fork 仓库地址：关于页「项目地址」卡片与 Release 兜底链接共用同一来源，
@@ -184,8 +175,8 @@ fun AboutPage(
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // 线路选择放在状态区之上：检查更新与下载都走这条线路
-                    UpdateLineSelector()
+                    // 线路选择放在状态区之上：检查更新与下载都按这条线路偏好排候选链
+                    UpdateLineCard(viewModel = updateViewModel)
                     Spacer(modifier = Modifier.height(12.dp))
                     Divider(color = ExtendedTheme.colors.text.copy(alpha = 0.12f))
                     Spacer(modifier = Modifier.height(12.dp))
@@ -447,88 +438,4 @@ fun AboutPage(
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
-}
-
-/**
- * 更新线路选择：检查更新与 APK 下载都走这条线路（镜像失败依次回退，见 [updateLineChain]）。
- *
- * 只读偏好展示 + 选中即写 DataStore；[UpdateManager] 读的是同一个键 [UpdateLine.PREF_KEY]。
- */
-@Composable
-private fun UpdateLineSelector() {
-    val context = LocalContext.current
-    val lineKey = remember { stringPreferencesKey(UpdateLine.PREF_KEY) }
-    val lineValue by rememberPreferenceAsState(lineKey, UpdateLine.DEFAULT.value)
-    val currentLine = UpdateLine.fromValue(lineValue)
-    val dialogState = rememberDialogState()
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column {
-            Text(
-                text = stringResource(id = R.string.title_update_line),
-                color = ExtendedTheme.colors.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(id = currentLine.labelRes()),
-                color = ExtendedTheme.colors.textSecondary,
-                fontSize = 12.sp
-            )
-        }
-        TextButton(onClick = { dialogState.show() }) {
-            Text(
-                text = stringResource(id = R.string.button_update_line_change),
-                color = ExtendedTheme.colors.accent,
-                fontSize = 13.sp
-            )
-        }
-    }
-
-    UpdateLineDialog(
-        dialogState = dialogState,
-        selected = currentLine,
-        onSelect = { line -> context.appPreferences.updateLine = line.value }
-    )
-}
-
-@Composable
-private fun UpdateLineDialog(
-    dialogState: DialogState,
-    selected: UpdateLine,
-    onSelect: (UpdateLine) -> Unit
-) {
-    val lines = remember { UpdateLine.entries.toImmutableList() }
-    val titles = UpdateLine.entries.map { stringResource(id = it.labelRes()) }.toImmutableList()
-    Dialog(
-        dialogState = dialogState,
-        title = { Text(text = stringResource(id = R.string.title_update_line)) },
-        buttons = {
-            DialogNegativeButton(text = stringResource(id = R.string.button_cancel))
-        }
-    ) {
-        ListSinglePicker(
-            itemTitles = titles,
-            itemValues = lines,
-            selectedPosition = lines.indexOf(selected),
-            onItemSelected = { _, _, line, _ ->
-                onSelect(line)
-                dismiss()
-            },
-            modifier = Modifier.padding(bottom = 16.dp)
-        )
-    }
-}
-
-/** 线路显示名；新增线路时这里与 strings.xml 一起加。 */
-private fun UpdateLine.labelRes(): Int = when (this) {
-    UpdateLine.EDGEONE -> R.string.title_update_line_edgeone
-    UpdateLine.GH_PROXY -> R.string.title_update_line_gh_proxy
-    UpdateLine.WGET_LA -> R.string.title_update_line_wget_la
-    UpdateLine.DIRECT -> R.string.title_update_line_direct
 }

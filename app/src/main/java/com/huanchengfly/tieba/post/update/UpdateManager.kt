@@ -71,6 +71,17 @@ sealed class UpdateUiState {
         val source: UpdateSource
     ) : UpdateUiState()
 }
+/**
+ * 线路测速状态（关于页线路卡片展示用）。
+ */
+sealed class LineSpeedTestState {
+    data object Idle : LineSpeedTestState()
+
+    data object Running : LineSpeedTestState()
+
+    /** 测速完成：[probes] 含每条线路的延迟与（下载前测的）吞吐，null 表示该项测不通。 */
+    data class Done(val probes: List<LineProbe>) : LineSpeedTestState()
+}
 
 /**
  * 更新模块状态中枢（单例）：启动检查与关于页手动检查共用同一份
@@ -87,6 +98,11 @@ class UpdateManager @Inject constructor(
 
     private val _state = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    private val _speedTest = MutableStateFlow<LineSpeedTestState>(LineSpeedTestState.Idle)
+
+    /** 线路测速状态：关于页线路卡片展示各线路延迟，并供「测速」按钮触发刷新。 */
+    val speedTest: StateFlow<LineSpeedTestState> = _speedTest.asStateFlow()
 
     /**
      * debug 构建专用：本地 mock 的 API 根地址覆盖。MainActivityV2 从启动 intent extra
@@ -107,22 +123,38 @@ class UpdateManager @Inject constructor(
     }
 
     /**
-     * 线路偏好（关于页可选，默认镜像）。存量脏值由 [UpdateLine.fromValue] 回落默认。
+     * 手动选中的线路；null = 自动（按测速结果排序）。
+     *
+     * 存量脏值与缺失值都落回自动，见 [UpdateLine.parsePreference]。
      */
-    private fun currentLine(): UpdateLine =
-        UpdateLine.fromValue(context.appPreferences.updateLine)
+    private fun currentLine(): UpdateLine? =
+        UpdateLine.parsePreference(context.appPreferences.updateLine)
 
     /**
      * 拉取最新 release；稳定/ai 通道由本地版本号决定（同现有逻辑）。
      *
-     * 线路按 [updateLineChain] 依次尝试：选中线路 → 其余镜像 → 官方直连，前一条失败才试下一条。
+     * 自动模式先并发测各线路延迟，按 [rankByLatency] 排序后交给 [updateLineChain]；
+     * 手动模式不测速，直接以选中线路为首选。两条路径都只考虑能代理 api.github.com
+     * 的线路（`needApi = true`）——gh.monlor.com 等对 api 返回 404，放进来只会白试一次。
+     *
      * mock 覆盖（debug）优先于一切且不走镜像——本地 mock 根不是 GitHub 域名，代理没有意义。
      */
-    private fun fetchLatest(): GitHubRelease? {
+    private suspend fun fetchLatest(): GitHubRelease? {
         mockRootOverride()?.let { mockRoot ->
             return fetchLatestOn(mockRoot, UpdateLine.DIRECT)
         }
-        for (line in updateLineChain(currentLine())) {
+        val selected = currentLine()
+        val ranked = if (selected == null) {
+            val probes = UpdateSpeedTest.measureLatencies()
+            // 顺带把测速结果广播给关于页：自动模式下用户没点「测速」也能看到各线路延迟。
+            if (_speedTest.value is LineSpeedTestState.Idle) {
+                _speedTest.value = LineSpeedTestState.Done(probes)
+            }
+            rankByLatency(probes)
+        } else {
+            emptyList()
+        }
+        for (line in updateLineChain(selected, needApi = true, ranked = ranked)) {
             fetchLatestOn(UpdateDownloader.apiRoot, line)?.let { return it }
             Log.w(TAG, "update check failed on line ${line.value}")
         }
@@ -228,7 +260,10 @@ class UpdateManager @Inject constructor(
     /**
      * 下载当前可用版本的 APK 到 cacheDir/update/，完成后校验 SHA256。
      * 下载阶段沿用 [UpdateUiState.Available.source]，保证启动弹窗与 About 卡片按来源分轨。
-     * 线路顺序与检查更新一致（[updateLineChain]）：选中线路 → 其余镜像 → 官方直连。
+     *
+     * 自动模式先并发测各线路对该资产 URL 的吞吐，按 [rankByThroughput] 排序——只测延迟会选错
+     * （053000 延迟更低但吞吐只有 monlor 的 1/9）。手动模式不测速，以选中线路为首选。
+     * 与检查更新不同的是这里 `needApi = false`：所有镜像都能代理 releases/download 资产。
      */
     fun download() {
         val (release, source) = when (val current = _state.value) {
@@ -247,9 +282,14 @@ class UpdateManager @Inject constructor(
                 dir.mkdirs()
                 val target = File(dir, release.apkName ?: "update-${release.tagName}.apk")
                 _state.value = UpdateUiState.Downloading(release, 0L, 0L, source)
-                // 与检查更新同一套线路顺序：某条线路下载失败就换下一条，全部失败才报错。
                 var failure: DownloadResult.Error? = null
-                for (line in updateLineChain(currentLine())) {
+                val selected = currentLine()
+                val ranked = if (selected == null) {
+                    rankByThroughput(UpdateSpeedTest.measureThroughputs(release.apkUrl))
+                } else {
+                    emptyList()
+                }
+                for (line in updateLineChain(selected, needApi = false, ranked = ranked)) {
                     val result = UpdateDownloader.downloadApk(release, target, line) { downloaded, total ->
                         _state.update { previous ->
                             if (previous is UpdateUiState.Downloading && previous.release.tagName == release.tagName) {
@@ -296,6 +336,27 @@ class UpdateManager @Inject constructor(
                 _state.value = ready.copy(
                     installError = context.getString(R.string.text_update_install_error)
                 )
+            }
+        }
+    }
+
+    /**
+     * 强制重测所有线路延迟（关于页「测速」按钮）：先清缓存再测，测完广播到 [speedTest]。
+     *
+     * 只测延迟不测吞吐：吞吐探针要拉 256KB × 7 条线路，用户点一下测速就耗 1.8MB 流量
+     * 不合适；下载路径会在真正下载前自己测吞吐。
+     */
+    fun runSpeedTest() {
+        if (_speedTest.value is LineSpeedTestState.Running) return
+        scope.launch {
+            _speedTest.value = LineSpeedTestState.Running
+            try {
+                UpdateSpeedTest.invalidate()
+                val probes = UpdateSpeedTest.measureLatencies(force = true)
+                _speedTest.value = LineSpeedTestState.Done(probes)
+            } catch (e: Exception) {
+                Log.w(TAG, "speed test failed: $e")
+                _speedTest.value = LineSpeedTestState.Done(emptyList())
             }
         }
     }

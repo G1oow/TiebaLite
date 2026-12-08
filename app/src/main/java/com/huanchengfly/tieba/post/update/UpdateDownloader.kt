@@ -130,6 +130,63 @@ object UpdateDownloader {
             runCatching { }
         }
     }
+    /**
+     * 延迟探针：`GET` + `Range: bytes=0-0`，只等响应头，不读 body，返回毫秒耗时。
+     *
+     * 不用 HEAD：gh.monlor.com / hub.ddayh.com 对 HEAD 返回 502，对 Range GET 返回 206。
+     * 探针目标必须是 raw.githubusercontent.com 一类不消耗 API 限额的地址（见 [UpdateSpeedTest]）。
+     */
+    fun probeLatency(url: String, timeoutMs: Int): Long? {
+        return try {
+            val conn = openConnection(url) ?: return null
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Range", "bytes=0-0")
+            val start = System.currentTimeMillis()
+            val code = conn.responseCode
+            val elapsed = System.currentTimeMillis() - start
+            // 206 = 镜像透传了 Range；200 = 忽略 Range 但能连通，同样可用于测速
+            if (code == 206 || code in 200..299) elapsed else null
+        } catch (e: Exception) {
+            Log.w(TAG, "probeLatency failed for $url: $e")
+            null
+        }
+    }
+
+    /**
+     * 吞吐探针：拉 [budgetBytes] 字节并计时，返回 bytes/秒；读不满预算就按实际读到的算。
+     *
+     * 超时只用于「迟迟没有数据」的情形：读满预算或流结束就立即返回，避免慢线路把
+     * 整个测速拖到超时。失败返回 null，由排名逻辑把它排到链尾。
+     */
+    fun measureThroughput(url: String, budgetBytes: Int, timeoutMs: Int): Long? {
+        return try {
+            val conn = openConnection(url) ?: return null
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.setRequestProperty("Range", "bytes=0-${budgetBytes - 1}")
+            val code = conn.responseCode
+            if (code !in 200..299) return null
+            val start = System.currentTimeMillis()
+            var read = 0L
+            conn.inputStream.use { input ->
+                val buf = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                while (read < budgetBytes) {
+                    val want = minOf(buf.size.toLong(), budgetBytes - read).toInt()
+                    val n = input.read(buf, 0, want)
+                    if (n < 0) break
+                    read += n
+                    if (System.currentTimeMillis() - start >= timeoutMs) break
+                }
+            }
+            val elapsed = System.currentTimeMillis() - start
+            if (read <= 0 || elapsed <= 0) null else read * 1000 / elapsed
+        } catch (e: Exception) {
+            Log.w(TAG, "measureThroughput failed for $url: $e")
+            null
+        }
+    }
+
 
     private fun openConnection(url: String): HttpURLConnection? {
         return try {

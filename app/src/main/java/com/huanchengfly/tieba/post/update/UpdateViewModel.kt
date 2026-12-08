@@ -15,6 +15,9 @@ class UpdateViewModel @Inject constructor(
 
     val state = manager.state
 
+    /** 线路测速状态（关于页线路卡片展示各线路延迟）。 */
+    val speedTest = manager.speedTest
+
     /**
      * 启动自动检查。更新来源固定为本仓库 fork 的 GitHub Releases；debug 构建传
      * [enableMock]=true 时走本地 mock 源（[mockRoot] 可覆盖 gradle 注入的
@@ -42,4 +45,7 @@ class UpdateViewModel @Inject constructor(
     fun download() = manager.download()
 
     fun install() = manager.install()
+
+    /** 强制重测线路延迟（关于页「测速」按钮）。 */
+    fun runSpeedTest() = manager.runSpeedTest()
 }

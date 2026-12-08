@@ -303,11 +303,11 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
     var useWebView by DataStoreDelegates.boolean(defaultValue = true, key = "use_webview")
 
     /**
-     * 更新线路（[UpdateLine.value]）：默认镜像 edgeone；关于页「更新线路」可改成其它
-     * 镜像或官方直连。缺失/脏值由 [UpdateLine.fromValue] 回落默认。
+     * 更新线路偏好：默认 [UpdateLine.AUTO_VALUE]（测速自动选优），也可存具体线路的
+     * [UpdateLine.value]。缺失/脏值由 [UpdateLine.parsePreference] 落回自动。
      */
     var updateLine by DataStoreDelegates.string(
-        defaultValue = UpdateLine.DEFAULT.value,
+        defaultValue = UpdateLine.DEFAULT,
         key = UpdateLine.PREF_KEY
     )
 
