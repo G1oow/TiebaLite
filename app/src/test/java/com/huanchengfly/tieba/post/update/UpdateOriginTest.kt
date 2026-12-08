@@ -112,7 +112,7 @@ class UpdateOriginTest {
         assertNull(resolveListingBody(502, null, null))
     }
 
-    // ---- 更新线路（镜像前缀代理 + 回退顺序）----
+    // ---- 更新线路（镜像前缀代理 + 能力位 + 回退顺序）----
 
     @Test
     fun `mirror lines prefix the official url`() {
@@ -120,6 +120,10 @@ class UpdateOriginTest {
         assertEquals("https://edgeone.gh-proxy.org/$apiUrl", UpdateLine.EDGEONE.resolve(apiUrl))
         assertEquals("https://hk.gh-proxy.org/$apiUrl", UpdateLine.GH_PROXY.resolve(apiUrl))
         assertEquals("https://wget.la/$apiUrl", UpdateLine.WGET_LA.resolve(apiUrl))
+        assertEquals("https://gh.monlor.com/$apiUrl", UpdateLine.MONLOR.resolve(apiUrl))
+        assertEquals("https://hub.ddayh.com/$apiUrl", UpdateLine.DDAYH.resolve(apiUrl))
+        assertEquals("https://ghproxy.053000.xyz/$apiUrl", UpdateLine.GH_053000.resolve(apiUrl))
+        assertEquals("https://gh-proxy.com/$apiUrl", UpdateLine.GH_PROXY_COM.resolve(apiUrl))
     }
 
     @Test
@@ -128,6 +132,7 @@ class UpdateOriginTest {
         val assetUrl =
             "https://github.com/G1oow/TiebaLite/releases/download/v5.1.9/release-5.1.9%2Bf6833f5.501009.apk"
         assertEquals("https://edgeone.gh-proxy.org/$assetUrl", UpdateLine.EDGEONE.resolve(assetUrl))
+        assertEquals("https://gh.monlor.com/$assetUrl", UpdateLine.MONLOR.resolve(assetUrl))
     }
 
     @Test
@@ -137,17 +142,56 @@ class UpdateOriginTest {
     }
 
     @Test
-    fun `unknown pref value falls back to default mirror`() {
-        assertEquals(UpdateLine.EDGEONE, UpdateLine.DEFAULT)
-        assertEquals(UpdateLine.DEFAULT, UpdateLine.fromValue(null))
-        assertEquals(UpdateLine.DEFAULT, UpdateLine.fromValue("legacy-mirror"))
-        assertEquals(UpdateLine.WGET_LA, UpdateLine.fromValue(UpdateLine.WGET_LA.value))
+    fun `only api capable lines may be used for update check`() {
+        // 实测 monlor / ddayh 对 api.github.com 返回 404，053000 返回 403，
+        // 这三条只能下载资产；混进检查更新的候选集只会白试一次。
+        assertEquals(false, UpdateLine.MONLOR.proxiesApi)
+        assertEquals(false, UpdateLine.DDAYH.proxiesApi)
+        assertEquals(false, UpdateLine.GH_053000.proxiesApi)
+        assertEquals(true, UpdateLine.EDGEONE.proxiesApi)
+        assertEquals(true, UpdateLine.GH_PROXY.proxiesApi)
+        assertEquals(true, UpdateLine.WGET_LA.proxiesApi)
+        assertEquals(true, UpdateLine.GH_PROXY_COM.proxiesApi)
+        assertEquals(true, UpdateLine.DIRECT.proxiesApi)
+        assertEquals(UpdateLine.entries.toSet(), UpdateLine.downloadCapable.toSet())
+        assertEquals(
+            setOf(
+                UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA,
+                UpdateLine.GH_PROXY_COM, UpdateLine.DIRECT
+            ),
+            UpdateLine.apiCapable.toSet()
+        )
+    }
+
+    @Test
+    fun `preference auto and dirty values mean automatic`() {
+        assertEquals("auto", UpdateLine.AUTO_VALUE)
+        assertEquals("auto", UpdateLine.DEFAULT)
+        assertNull(UpdateLine.parsePreference(null))
+        assertNull(UpdateLine.parsePreference(""))
+        assertNull(UpdateLine.parsePreference(UpdateLine.AUTO_VALUE))
+        assertNull(UpdateLine.parsePreference("legacy-mirror"))
+        assertEquals(UpdateLine.WGET_LA, UpdateLine.parsePreference(UpdateLine.WGET_LA.value))
+        assertEquals(UpdateLine.DIRECT, UpdateLine.parsePreference(UpdateLine.DIRECT.value))
+        assertEquals(UpdateLine.MONLOR, UpdateLine.parsePreference(UpdateLine.MONLOR.value))
+    }
+
+    @Test
+    fun `unknown pref value still falls back to a concrete line`() {
+        // fromValue 的回落语义保留给必须拿到具体线路的场景（auto 不算具体线路）
+        assertEquals(UpdateLine.EDGEONE, UpdateLine.fromValue(null))
+        assertEquals(UpdateLine.EDGEONE, UpdateLine.fromValue("legacy-mirror"))
+        assertEquals(UpdateLine.EDGEONE, UpdateLine.fromValue(UpdateLine.AUTO_VALUE))
     }
 
     @Test
     fun `selected mirror is tried first and direct is last`() {
         assertEquals(
-            listOf(UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA, UpdateLine.DIRECT),
+            listOf(
+                UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA,
+                UpdateLine.MONLOR, UpdateLine.DDAYH, UpdateLine.GH_053000,
+                UpdateLine.GH_PROXY_COM, UpdateLine.DIRECT
+            ),
             updateLineChain(UpdateLine.EDGEONE)
         )
         // 换成备用镜像：自己排最前，其余镜像仍参与回退，官方直连垫底
@@ -158,7 +202,56 @@ class UpdateOriginTest {
     }
 
     @Test
+    fun `api check chain excludes download only mirrors`() {
+        val chain = updateLineChain(null, needApi = true)
+        assertEquals(
+            listOf(
+                UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA,
+                UpdateLine.GH_PROXY_COM, UpdateLine.DIRECT
+            ),
+            chain
+        )
+        // 手动选了只能下载的线路：它不会出现在检查更新的链里，其余 api 线路兜底
+        val manual = updateLineChain(UpdateLine.MONLOR, needApi = true)
+        assertEquals(false, manual.contains(UpdateLine.MONLOR))
+        assertEquals(UpdateLine.DIRECT, manual.last())
+    }
+
+    @Test
+    fun `automatic mode ranks by measured latency`() {
+        // 实测排名优先，未进排名的候选接在后面，直连仍垫底
+        val chain = updateLineChain(
+            selected = null,
+            needApi = true,
+            ranked = listOf(UpdateLine.GH_PROXY, UpdateLine.GH_PROXY_COM)
+        )
+        assertEquals(UpdateLine.GH_PROXY, chain.first())
+        assertEquals(UpdateLine.GH_PROXY_COM, chain[1])
+        assertEquals(UpdateLine.DIRECT, chain.last())
+        assertEquals(
+            setOf(
+                UpdateLine.EDGEONE, UpdateLine.GH_PROXY, UpdateLine.WGET_LA,
+                UpdateLine.GH_PROXY_COM, UpdateLine.DIRECT
+            ),
+            chain.toSet()
+        )
+    }
+
+    @Test
+    fun `explicit selection overrides the measured ranking`() {
+        // 用户手选优先于测速：ranked 只在自动模式（selected == null）下生效
+        val chain = updateLineChain(
+            selected = UpdateLine.WGET_LA,
+            needApi = false,
+            ranked = listOf(UpdateLine.MONLOR)
+        )
+        assertEquals(UpdateLine.WGET_LA, chain.first())
+        assertEquals(UpdateLine.DIRECT, chain.last())
+    }
+
+    @Test
     fun `explicit direct line never falls back to mirrors`() {
         assertEquals(listOf(UpdateLine.DIRECT), updateLineChain(UpdateLine.DIRECT))
+        assertEquals(listOf(UpdateLine.DIRECT), updateLineChain(UpdateLine.DIRECT, needApi = true))
     }
 }
