@@ -27,6 +27,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import com.huanchengfly.tieba.post.ui.common.LocalReplyDisabled
+import com.huanchengfly.tieba.post.ui.common.ReplyDisabledPrefKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.huanchengfly.tieba.post.rememberPreferenceAsState
 import com.google.accompanist.systemuicontroller.SystemUiController
@@ -129,6 +132,10 @@ abstract class BaseComposeActivity : BaseActivity() {
                         key = stringPreferencesKey(RefreshRateUtil.PREF_KEY_REFRESH_RATE),
                         defaultValue = appPreferences.preferredRefreshRate ?: RefreshRateUtil.MODE_AUTO,
                     )
+                    val replyDisabledPref by rememberPreferenceAsState(
+                        key = booleanPreferencesKey(ReplyDisabledPrefKey),
+                        defaultValue = false,
+                    )
                     LaunchedEffect(refreshRatePref) {
                         RefreshRateUtil.applyRefreshRate(this@BaseComposeActivity, refreshRatePref)
                     }
@@ -138,6 +145,7 @@ abstract class BaseComposeActivity : BaseActivity() {
                         LocalFeedCardStyle provides FeedCardStyle.of(feedCardStylePref),
                         LocalThreadCommentStyle provides ThreadCommentStyle.of(threadCommentStylePref),
                         LocalFloatingBarStyle provides FloatingBarStyle.of(floatingBarStylePref),
+                        LocalReplyDisabled provides replyDisabledPref,
                     ) {
                         // 根部铺主题底色：窗口与多数页面的 Scaffold 背景都是 Transparent，
                         // 不铺底时未被内容覆盖的区域（状态栏 / 挖孔 / 导航栏）会直接露出系统黑底。

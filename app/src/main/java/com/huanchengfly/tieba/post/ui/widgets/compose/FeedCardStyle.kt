@@ -48,6 +48,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.huanchengfly.tieba.post.R
 import com.huanchengfly.tieba.post.rememberPreferenceAsState
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.StringUtil.getShortNumString
 
@@ -358,6 +359,7 @@ internal fun ElevatedFeedFooter(
     onClickReply: () -> Unit,
     onAgree: () -> Unit,
 ) {
+    val replyDisabled = rememberReplyDisabled()
     val likeColor by animateColorAsState(
         targetValue = if (hasAgree) ExtendedTheme.colors.primary else ExtendedTheme.colors.textSecondary,
         label = "elevatedLikeColor",
@@ -391,12 +393,14 @@ internal fun ElevatedFeedFooter(
                 text = null,
                 onClick = {},
             )
-            FeedCompactActionButton(
-                icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
-                contentDescription = stringResource(id = R.string.desc_comment),
-                text = if (replyNum == 0) null else replyNum.getShortNumString(),
-                onClick = onClickReply,
-            )
+            if (!replyDisabled) {
+                FeedCompactActionButton(
+                    icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
+                    contentDescription = stringResource(id = R.string.desc_comment),
+                    text = if (replyNum == 0) null else replyNum.getShortNumString(),
+                    onClick = onClickReply,
+                )
+            }
             FeedCompactActionButton(
                 icon = if (hasAgree) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = stringResource(id = R.string.desc_like),
@@ -420,6 +424,7 @@ internal fun MinimalFeedFooter(
     onClickReply: () -> Unit,
     onAgree: () -> Unit,
 ) {
+    val replyDisabled = rememberReplyDisabled()
     val likeColor by animateColorAsState(
         targetValue = if (hasAgree) ExtendedTheme.colors.primary else ExtendedTheme.colors.textSecondary,
         label = "minimalLikeColor",
@@ -444,12 +449,14 @@ internal fun MinimalFeedFooter(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FeedCompactActionButton(
-                icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
-                contentDescription = stringResource(id = R.string.desc_comment),
-                text = if (replyNum == 0) stringResource(id = R.string.title_reply) else replyNum.getShortNumString(),
-                onClick = onClickReply,
-            )
+            if (!replyDisabled) {
+                FeedCompactActionButton(
+                    icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
+                    contentDescription = stringResource(id = R.string.desc_comment),
+                    text = if (replyNum == 0) stringResource(id = R.string.title_reply) else replyNum.getShortNumString(),
+                    onClick = onClickReply,
+                )
+            }
             FeedCompactActionButton(
                 icon = if (hasAgree) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = stringResource(id = R.string.desc_like),
@@ -476,6 +483,7 @@ internal fun TonalCapsuleFeedFooter(
     onClickReply: () -> Unit,
     onAgree: () -> Unit,
 ) {
+    val replyDisabled = rememberReplyDisabled()
     val primary = ExtendedTheme.colors.primary
     val likeColor by animateColorAsState(
         targetValue = if (hasAgree) primary else ExtendedTheme.colors.textSecondary,
@@ -498,13 +506,15 @@ internal fun TonalCapsuleFeedFooter(
             pillBackground = likePillBg,
             onClick = onAgree,
         )
-        FeedCompactActionButton(
-            icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
-            contentDescription = stringResource(id = R.string.desc_comment),
-            text = if (replyNum == 0) stringResource(id = R.string.title_reply) else replyNum.getShortNumString(),
-            pillContainer = true,
-            onClick = onClickReply,
-        )
+        if (!replyDisabled) {
+            FeedCompactActionButton(
+                icon = ImageVector.vectorResource(id = R.drawable.ic_comment_new),
+                contentDescription = stringResource(id = R.string.desc_comment),
+                text = if (replyNum == 0) stringResource(id = R.string.title_reply) else replyNum.getShortNumString(),
+                pillContainer = true,
+                onClick = onClickReply,
+            )
+        }
         Spacer(modifier = Modifier.weight(1f))
         FeedCompactActionButton(
             icon = Icons.Rounded.SwapCalls,

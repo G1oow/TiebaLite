@@ -86,7 +86,7 @@ import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
 import com.huanchengfly.tieba.post.utils.DateTimeUtils
 import com.huanchengfly.tieba.post.utils.StringUtil
 import com.huanchengfly.tieba.post.utils.TiebaUtil
-import com.huanchengfly.tieba.post.utils.appPreferences
+import com.huanchengfly.tieba.post.ui.common.rememberReplyDisabled
 import androidx.navigation.NavHostController
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
@@ -261,6 +261,7 @@ internal fun SubPostsContent(
         )
     }
 
+    val replyDisabled = rememberReplyDisabled()
     val replyDialogState = rememberDialogState()
     var currentReplyArgs by remember { mutableStateOf<ReplyArgs?>(null) }
     if (currentReplyArgs != null) {
@@ -326,7 +327,7 @@ internal fun SubPostsContent(
                 )
             },
             bottomBar = {
-                if (account != null && !LocalContext.current.appPreferences.hideReply) {
+                if (account != null && !replyDisabled) {
                     // 胶囊悬浮底栏：与主界面 / 帖子页同一视觉族；手势区包含在滑出块内。
                     FloatingBottomBar(color = floatingBarColor(ExtendedTheme.colors.threadBottomBar)) {
                         Row(
@@ -549,6 +550,7 @@ private fun SubPostItem(
     }
     val menuState = rememberMenuState()
     val commentStyle = rememberThreadCommentStyle()
+    val replyDisabled = rememberReplyDisabled()
     BlockableContent(
         blocked = blocked,
         blockedTip = { BlockTip(text = { Text(text = stringResource(id = R.string.tip_blocked_sub_post)) }) },
@@ -562,7 +564,7 @@ private fun SubPostItem(
             menuState = menuState,
             indication = null,
             menuContent = {
-                if (!context.appPreferences.hideReply) {
+                if (!replyDisabled) {
                     DropdownMenuItem(
                         onClick = {
                             onReplyClick(subPost.get())
@@ -603,7 +605,7 @@ private fun SubPostItem(
                     }
                 }
             },
-            onClick = { onReplyClick(subPost.get()) }.takeUnless { context.appPreferences.hideReply }
+            onClick = { onReplyClick(subPost.get()) }.takeUnless { replyDisabled }
         ) {
             // 外层 ThreadFloorSurface 已统一负责卡片内外边距，此处去掉 Card 自带的 16dp 水平/垂直 padding 避免双重内缩。
             Column(
