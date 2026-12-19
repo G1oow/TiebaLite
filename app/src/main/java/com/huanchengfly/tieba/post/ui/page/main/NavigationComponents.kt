@@ -37,6 +37,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ExperimentalMaterialApi
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.compose.material.Icon
 import androidx.compose.material.LocalContentColor
 import androidx.compose.material.MaterialTheme
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
 import com.huanchengfly.tieba.post.R
+import com.huanchengfly.tieba.post.rememberPreferenceAsState
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedColors
 import com.huanchengfly.tieba.post.ui.common.theme.compose.ExtendedTheme
 import com.huanchengfly.tieba.post.ui.common.theme.compose.White
@@ -86,6 +89,7 @@ import com.huanchengfly.tieba.post.ui.widgets.compose.rememberFloatingBarStyle
 import com.huanchengfly.tieba.post.ui.widgets.compose.Avatar
 import com.huanchengfly.tieba.post.ui.widgets.compose.Sizes
 import com.huanchengfly.tieba.post.utils.AccountUtil.LocalAccount
+import com.huanchengfly.tieba.post.utils.appPreferences
 import kotlinx.collections.immutable.ImmutableList
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -423,6 +427,9 @@ private val FloatingLabelHeight = 12.dp
 private val BottomBarSliderEasing = CubicBezierEasing(0.25f, 1f, 0.5f, 1f)
 private const val BottomBarSliderDurationMs = 360
 
+/** 底栏页签文字常驻开关的 DataStore 键；与 AppPreferencesUtils.alwaysShowBottomBarLabels 一致。 */
+const val BottomBarLabelsAlwaysShowPrefKey = "always_show_bottom_bar_labels"
+
 /**
  * 主界面底部导航（胶囊悬浮样式）。
  *
@@ -441,6 +448,10 @@ fun BottomNavigation(
     val barStyle = rememberFloatingBarStyle()
     val isNight = ExtendedTheme.colors.isNightMode
     val selectedColor = MaterialTheme.colors.secondary
+    val alwaysShowLabels by rememberPreferenceAsState(
+        key = booleanPreferencesKey(BottomBarLabelsAlwaysShowPrefKey),
+        defaultValue = LocalContext.current.appPreferences.alwaysShowBottomBarLabels,
+    )
     // 滑块（选中指示器）整条只有一个：它的横向位置随页签动画滑到对应单元，
     // 所以切换页签看到的是「一块滑过去」，而不是两块各自换位。
     val indicatorFill = floatingBarIndicatorColor(barStyle, selectedColor, isNight)
@@ -490,6 +501,7 @@ fun BottomNavigation(
                         modifier = Modifier.weight(1f),
                         label = navigationItem.title(index == currentPosition),
                         selected = index == currentPosition,
+                        alwaysShowLabel = alwaysShowLabels,
                         onClick = {
                             if (index == currentPosition) {
                                 onReselected(index)
@@ -536,7 +548,7 @@ fun BottomNavigation(
 }
 
 /**
- * 胶囊内的单个入口：图标 + 选中态短标题。
+ * 胶囊内的单个入口：图标 + 标题（默认仅选中项显示，可在设置中开启常驻）。
  *
  * 选中指示器（滑块）由 [BottomNavigation] 统一绘制，这里只负责图标与标题；
  * 标题固定占 [FloatingLabelHeight] 槽位并用透明度淡入淡出，显隐因此不影响任何测量。
@@ -546,6 +558,7 @@ private fun FloatingNavigationItem(
     modifier: Modifier,
     label: String,
     selected: Boolean,
+    alwaysShowLabel: Boolean,
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
     selectedContentColor: Color,
@@ -557,7 +570,7 @@ private fun FloatingNavigationItem(
         label = "BottomBarItemColor",
     )
     val labelAlpha = animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
+        targetValue = if (selected || alwaysShowLabel) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = BottomBarSliderEasing),
         label = "BottomBarLabelAlpha",
     )

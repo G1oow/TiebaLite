@@ -73,6 +73,7 @@
 | [DBG-030](#dbg-030-帖子页滚动时顶栏频繁展开收缩) | 2026-12-03 | 帖子页阅读时小幅回滚就让顶栏反复展开 / 收起，视觉频闪 | 已修复（未提交） |
 | [DBG-031](#dbg-031-剪贴板分享链接的打开帖子提示会漏会卡死一次) | 2026-12-06 | 复制贴吧分享链接切回应用时常不弹「打开帖子」提示，或弹出后点「打开」无反应 | 已修复（`ee97e87e`） |
 | [DBG-032](#dbg-032-关闭回帖功能后仍能从信息流卡片与旧路由进入回帖) | 2026-12-06 | 开启「隐藏回贴入口」后信息流卡片评论按钮仍在，且切换开关需重建页面才生效 | 已修复（未提交，模拟器已实测） |
+| [DBG-033](#dbg-033-底栏仅显示当前页签文字其他页签文案无法常驻) | 2026-12-20 | 主界面胶囊底栏只显示当前选中页签的文案，其他页签文字不显示 | 已修复（未提交） |
 
 ---
 
@@ -1731,6 +1732,51 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 
 - 关注页 / 热榜 / 推荐页的 `onClickReply` 回调本身指向「打开帖子」，关闭后按钮隐藏，回调保留不影响。
 - 楼中楼页与搜索页的「评论」按钮未单独截图取证，代码路径与已实测的信息流卡片同源。
+
+---
+
+## DBG-033 底栏仅显示当前页签文字，其他页签文案无法常驻
+
+### 现象
+
+主界面胶囊底栏只显示当前选中页签的文案，未选中的页签只有图标、下方文字槽位为空。用户将其反馈为「底栏文字演示异常」（GitHub issue #32），期望其他页签的文字也能常驻显示。
+
+### 复现
+
+打开应用进入主界面（Compact 宽度），在底栏的「首页 / 动态 / 消息 / 我」之间切换：任意时刻只有当前选中项显示文字，其余三项的文字透明度为 0；设置页也没有控制该项的开关。
+
+### 定位
+
+- `ui/page/main/NavigationComponents.kt` 的 `FloatingNavigationItem` 将 `labelAlpha` 目标值写死为 `if (selected) 1f else 0f`。
+- `BottomNavigation` 逐个入口传入 `selected = index == currentPosition`，没有可配置项。
+- `CustomSettingsPage` 的栏相关设置只有「顶栏 / 底栏跟随滑动隐藏」「顶栏固定」「悬浮底栏样式」，缺少底栏文案显隐配置。
+
+### 根因
+
+「仅当前页签显示文案」是底栏组件的固定交互，显隐完全绑定在选中态上，既没有 DataStore 键也没有设置页入口，用户无法改成所有页签常驻文案。
+
+### 修复
+
+- `AppPreferencesUtils` 新增 `alwaysShowBottomBarLabels`（默认 `false`，键 `always_show_bottom_bar_labels`）。
+- `NavigationComponents.kt` 新增键常量 `BottomBarLabelsAlwaysShowPrefKey`；`BottomNavigation` 用 `rememberPreferenceAsState` 订阅开关，并把 `alwaysShowLabel` 传给每个 `FloatingNavigationItem`。
+- `FloatingNavigationItem` 的文案透明度目标改为 `if (selected || alwaysShowLabel) 1f else 0f`；标签槽位高度不变，切换开关只做 220ms 透明度动画，不影响布局或滑块动画。
+- `CustomSettingsPage` 在「顶栏固定」后新增 `SwitchPref`「底栏页签文字常驻显示」（`Icons.AutoMirrored.Outlined.Label` 图标 + summary），默认关闭以保留原行为；新增字符串入 `res/values/strings.xml`。
+
+### 验证
+
+- `.\gradlew.bat --no-daemon :app:compileDebugKotlin --console=plain` → `BUILD SUCCESSFUL`（2026-12-20，exit 0；`JAVA_HOME=F:\Android\jbr`、`GRADLE_USER_HOME=F:\Android\gradle-home`、`ANDROID_HOME=F:\androidsdk`）。
+- 首次编译提示 `Icons.Outlined.Label` 已弃用，已改为 `Icons.AutoMirrored.Outlined.Label`；复编无该警告，仍 `BUILD SUCCESSFUL`。
+- 静态核对：键 `always_show_bottom_bar_labels` 在 `AppPreferencesUtils.kt`、`NavigationComponents.kt`（常量）与 `CustomSettingsPage.kt`（`SwitchPref`）三处一致；默认值三处均为 `false`。
+- 未做设备实测：执行 `adb devices -l` 无在线设备（输出仅 `List of devices attached`），故未截图/未验证开关持久化与动画；开关关闭路径（`alwaysShowLabel=false`）与修改前逻辑逐字等价。
+
+### 涉及文件
+
+`ui/page/main/NavigationComponents.kt`、`ui/page/settings/custom/CustomSettingsPage.kt`、`utils/AppPreferencesUtils.kt`、`res/values/strings.xml`。
+
+### 遗留
+
+- 当前无在线 adb 设备，开关在真机/模拟器上的点击持久化与三标签淡入动画未实测。
+- NavigationRail 与抽屉导航本来就常驻显示所有页签文字，本次开关仅作用于 Compact 宽度下的胶囊底栏。
 
 ---
 
