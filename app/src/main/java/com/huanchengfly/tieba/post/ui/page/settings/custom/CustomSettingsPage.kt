@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Upcoming
@@ -369,6 +370,24 @@ fun CustomSettingsPage(
                 )
             }
 
+            prefsItem {
+                // 底栏页签文字常驻：键名与 AppPreferencesUtils.alwaysShowBottomBarLabels 一致。
+                SwitchPref(
+                    key = "always_show_bottom_bar_labels",
+                    title = stringResource(id = R.string.title_bottom_bar_always_show_labels),
+                    summary = stringResource(id = R.string.summary_bottom_bar_always_show_labels),
+                    defaultChecked = false,
+                    leadingIcon = {
+                        LeadingIcon {
+                            AvatarIcon(
+                                icon = Icons.AutoMirrored.Outlined.Label,
+                                size = Sizes.Small,
+                                contentDescription = null,
+                            )
+                        }
+                    },
+                )
+            }
             prefsItem {
                 // 悬浮底栏「层次感」来源：阴影描边 / 色调分层。键名必须与
                 // FloatingBarStylePrefKey（floating_bar_style）一致，切换后栏立即重组生效。

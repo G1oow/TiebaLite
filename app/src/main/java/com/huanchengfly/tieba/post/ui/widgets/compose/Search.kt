@@ -521,6 +521,7 @@ fun Modifier.searchStickyHeaderFollowTopBar(
 ): Modifier {
     val barsAutoHideState = LocalBarsAutoHideState.current
     val topBarHeight = LocalTopBarHeight.current
+    val topBarMetrics = LocalTopBarLayoutMetrics.current
     val statusBarInset = topBarInsetsHeight()
     return this
         .zIndex(1f)
@@ -530,9 +531,18 @@ fun Modifier.searchStickyHeaderFollowTopBar(
                 .firstOrNull { it.key == headerKey }
                 ?: return@graphicsLayer
             val naturalTop = (headerInfo.offset - layoutInfo.viewportStartOffset).coerceAtLeast(0)
-            val shownFraction = 1f - (barsAutoHideState?.topBarHiddenFraction ?: 0f)
-            val targetTop = statusBarInset.toPx() +
-                (topBarHeight - statusBarInset).coerceAtLeast(0.dp).toPx() * shownFraction
+            val statusBarPx = statusBarInset.toPx()
+            val secH = barsAutoHideState?.topBarHiddenFraction ?: 0f
+            val secondaryPx = topBarMetrics?.secondaryHeightPx ?: 0
+            val targetTop = if (secondaryPx > 0) {
+                val priH = barsAutoHideState?.topBarPrimaryHiddenFraction ?: 0f
+                val primaryPx = topBarMetrics?.primaryHeightPx ?: 0
+                val visibleBottomPx = (statusBarPx + secondaryPx) * (1f - secH) + primaryPx * (1f - priH)
+                maxOf(statusBarPx, visibleBottomPx)
+            } else {
+                val shownFraction = 1f - secH
+                statusBarPx + (topBarHeight.toPx() - statusBarPx).coerceAtLeast(0f) * shownFraction
+            }
             val pinnedY = maxOf(naturalTop.toFloat(), targetTop)
             val nextHeaderTop = nextHeaderKey?.let { nextKey ->
                 layoutInfo.visibleItemsInfo

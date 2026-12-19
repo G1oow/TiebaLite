@@ -180,6 +180,14 @@ open class AppPreferencesUtils private constructor(ctx: Context) {
         defaultValue = "shadow",
         key = "floating_bar_style"
     )
+    /**
+     * 主界面底栏页签是否始终显示文字；默认仅当前选中页签显示。
+     * 键名与设置页开关、BottomNavigation 读取键一致。
+     */
+    var alwaysShowBottomBarLabels by DataStoreDelegates.boolean(
+        defaultValue = false,
+        key = "always_show_bottom_bar_labels"
+    )
 
     /**
      * 帖子卡片视觉样式："elevated"（方案 A 柔和浮卡，默认）/"tonal_capsule"（方案 D）/"minimal"（方案 B）/"classic"（原版）。

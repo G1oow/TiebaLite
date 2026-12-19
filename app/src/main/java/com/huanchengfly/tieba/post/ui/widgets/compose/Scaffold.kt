@@ -18,6 +18,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +39,22 @@ import androidx.compose.ui.unit.dp
  * 收起后缩回状态栏下沿，两者随同一个 [BarsAutoHideState.topBarHiddenFraction] 一起运动。
  */
 val LocalTopBarHeight = compositionLocalOf { 0.dp }
+
+/**
+ * 当前页顶栏主行（标题 / 搜索框）与次级槽（页签 / 筛选行）的实测高度（px）。
+ *
+ * 由 [MyScaffold] 向下同时提供给 `topBar` 与 `content`：
+ * - [TopAppBarContainer] 在 `onSizeChanged` 写入实测高度；
+ * - 搜索吸顶分组条（`searchStickyHeaderFollowTopBar`）与列表回顶补全（[MyLazyColumn]）
+ *   读取它们，使双段式顶栏在「仅展示次级槽」阶段也能精确对齐、不留空隙。
+ */
+@Stable
+class TopBarLayoutMetrics {
+    var primaryHeightPx by mutableIntStateOf(0)
+    var secondaryHeightPx by mutableIntStateOf(0)
+}
+
+val LocalTopBarLayoutMetrics = compositionLocalOf<TopBarLayoutMetrics?> { null }
 
 /**
  * 可上滑关掉的 Snackbar 宿主（M3 [SwipeToDismissBox]）。
@@ -128,6 +145,7 @@ fun MyScaffold(
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarMetrics = remember { TopBarLayoutMetrics() }
     val topBarHeight = with(density) { topBarHeightPx.toDp() }
     val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
     val innerPadding = remember(topBarHeight, bottomBarHeight) {
@@ -138,7 +156,10 @@ fun MyScaffold(
         inner = innerPadding
     )
 
-    CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
+    CompositionLocalProvider(
+        LocalSnackbarHostState provides snackbarHostState,
+        LocalTopBarLayoutMetrics provides topBarMetrics,
+    ) {
         Box(
             modifier = modifier
                 .fillMaxSize()

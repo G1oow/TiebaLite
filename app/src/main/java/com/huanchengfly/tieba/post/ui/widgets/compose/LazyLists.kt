@@ -20,7 +20,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -108,6 +112,14 @@ fun MyLazyColumn(
     onGlobalEvent<GlobalEvent.ScrollToTop>(filter = { shouldLoad }) {
         state.animateScrollToItem(0)
     }
+    if (!reverseLayout && avoidTopBar) {
+        SyncTopBarAtListTop(
+            shouldLoad = shouldLoad,
+            firstVisibleIndexProvider = { state.firstVisibleItemIndex },
+            firstVisibleOffsetProvider = { state.firstVisibleItemScrollOffset },
+            listStateKey = state,
+        )
+    }
 
     val resolvedContentPadding = barsAwareContentPadding(contentPadding, avoidTopBar)
     AdaptiveListWidthContainer(modifier = modifier) { listModifier ->
@@ -144,6 +156,14 @@ fun MyLazyVerticalGrid(
     onGlobalEvent<GlobalEvent.ScrollToTop>(filter = { shouldLoad }) {
         state.animateScrollToItem(0)
     }
+    if (!reverseLayout && avoidTopBar) {
+        SyncTopBarAtListTop(
+            shouldLoad = shouldLoad,
+            firstVisibleIndexProvider = { state.firstVisibleItemIndex },
+            firstVisibleOffsetProvider = { state.firstVisibleItemScrollOffset },
+            listStateKey = state,
+        )
+    }
 
     val resolvedContentPadding = barsAwareContentPadding(contentPadding, avoidTopBar)
     AdaptiveListWidthContainer(modifier = modifier) { gridModifier ->
@@ -159,5 +179,70 @@ fun MyLazyVerticalGrid(
             userScrollEnabled = userScrollEnabled,
             content = content
         )
+    }
+}
+
+private const val TOP_ZONE_AT_TOP = 0
+private const val TOP_ZONE_NEAR_TOP = 1
+private const val TOP_ZONE_PAST_TOP = 2
+
+/**
+ * 列表回到顶部区域时补全完整顶栏。
+ *
+ * 双段式顶栏下，列表 `contentPadding.top` 恒等于完整顶栏高度（状态栏 + 标题行 + 次级槽）；
+ * 若用户轻缓回滚到首项进入原标题行占位区（`offset <= primaryHeightPx`）或切到已在顶部的页签，
+ * 只留第一段次级槽会在次级槽与首条内容间露出一截空白带。这里只在「朝顶部靠近」或「切入激活页」时
+ * 补全完整顶栏，向下起滑时不会与收起动画打架。
+ */
+@Composable
+private fun SyncTopBarAtListTop(
+    shouldLoad: Boolean,
+    firstVisibleIndexProvider: () -> Int,
+    firstVisibleOffsetProvider: () -> Int,
+    listStateKey: Any,
+) {
+    val barsAutoHideState = LocalBarsAutoHideState.current ?: return
+    val topBarMetrics = LocalTopBarLayoutMetrics.current
+    val activeState = rememberUpdatedState(shouldLoad)
+
+    LaunchedEffect(listStateKey, barsAutoHideState, topBarMetrics) {
+        var initialized = false
+        var prevActive = false
+        var prevZone = TOP_ZONE_AT_TOP
+        snapshotFlow {
+            val primaryPx = topBarMetrics?.primaryHeightPx ?: 0
+            val secondaryPx = topBarMetrics?.secondaryHeightPx ?: 0
+            val thresholdPx = if (secondaryPx > 0) primaryPx else 0
+            val index = firstVisibleIndexProvider()
+            val offset = firstVisibleOffsetProvider()
+            val zone = when {
+                index > 0 -> TOP_ZONE_PAST_TOP
+                offset == 0 -> TOP_ZONE_AT_TOP
+                offset <= thresholdPx -> TOP_ZONE_NEAR_TOP
+                else -> TOP_ZONE_PAST_TOP
+            }
+            activeState.value to zone
+        }
+            .distinctUntilChanged()
+            .collect { (active, zone) ->
+                if (!initialized) {
+                    initialized = true
+                    prevActive = active
+                    prevZone = zone
+                    if (active && zone != TOP_ZONE_PAST_TOP && barsAutoHideState.isTopBarNotFullyShown) {
+                        barsAutoHideState.show()
+                    }
+                    return@collect
+                }
+                val becameActive = active && !prevActive
+                val movedCloserToTop = active && zone < prevZone
+                if ((becameActive || movedCloserToTop) && zone != TOP_ZONE_PAST_TOP &&
+                    barsAutoHideState.isTopBarNotFullyShown
+                ) {
+                    barsAutoHideState.show()
+                }
+                prevActive = active
+                prevZone = zone
+            }
     }
 }
