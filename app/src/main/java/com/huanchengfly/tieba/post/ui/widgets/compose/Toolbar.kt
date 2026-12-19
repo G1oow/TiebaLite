@@ -39,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -48,8 +50,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -59,6 +63,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import com.huanchengfly.tieba.post.R
@@ -396,14 +402,17 @@ private fun ProvideTopBarTitleStyle(content: @Composable () -> Unit) {
 }
 
 /**
- * 顶栏容器：「标题栏」+「次级槽（页签 / 搜索框）」。
+ * 顶栏容器：「标题栏」+「次级槽（页签 / 筛选行）」。
  *
- * 收起行为：
- * 1. **整条栏一起收起**：状态栏底色带、标题行、次级槽（页签 / 搜索框）作为一整块
- *    向上滑出，收起后顶栏区域没有任何残留，直接是滚动内容；
- * 2. 位移只发生在绘制层（`graphicsLayer`），本节点布局高度恒等于栏的完整高度，
- *    所以 `MyScaffold` 算出的内容内边距不会逐帧变化（见 AGENTS.md §6 硬性约束 3）；
- * 3. 底色画在被位移的节点之内，栏滑走后不会留一条盖住内容的底带（§6 硬性约束 4）。
+ * 显隐行为：
+ * 1. **整条栏一起收起**：向下浏览时，状态栏底色带、标题行、次级槽一起滑出屏幕，
+ *    收起后顶栏区域没有任何残留，直接是滚动内容（AGENTS.md §5.3.2 / §5.3.3）；
+ * 2. **双段式展开**：当存在实测高度 > 0 的次级槽时，正常幅度回翻仅展开第一段
+ *    （状态栏底色带 + 次级槽，标题行折叠裁剪在状态栏底色带后方）；用力下拉、
+ *    连续大幅下拉或回到列表顶部时展开第二段（完整顶栏）。无次级槽的页面保持单段式；
+ * 3. 位移与裁剪只发生在绘制层（`graphicsLayer` / `drawWithContent`），外层布局高度
+ *    恒等于栏的完整高度，`MyScaffold` 算出的内容内边距不会逐帧变化（AGENTS.md §6.3）；
+ * 4. 底色画在被位移的节点之内，栏滑走后不会留一条盖住内容的底带（§6.4）。
  *
  * 顶栏在 [MyScaffold] 里是浮层：正文铺满整屏，收起后露出的正是滚动内容。
  */
@@ -416,54 +425,127 @@ fun TopAppBarContainer(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val barsState = LocalBarsAutoHideState.current
+    val topBarMetrics = LocalTopBarLayoutMetrics.current
     // 状态栏底色带与吸顶页签避让共用同一份 inset（见 [topBarInsetsHeight]），避免两处各算一遍。
     val statusBarInset = if (insets) topBarInsetsHeight() else 0.dp
     val coroutineScope = rememberCoroutineScope()
-    var barHeightPx by remember { mutableIntStateOf(0) }
+    var statusBarHeightPx by remember { mutableIntStateOf(0) }
+    var primaryHeightPx by remember { mutableIntStateOf(0) }
+    var secondaryHeightPx by remember { mutableIntStateOf(0) }
     // 深色 / 纯黑主题下栏底与页面底色几乎相同，整条顶栏读起来像「没渲染出来的黑边」。
     // 按 §5.3 的浮层语义与底栏胶囊共用同一提亮规则，让顶栏成为可辨识的 Surface。
     val barColor = floatingBarColor(ExtendedTheme.colors.topBar)
 
-    // 外层高度恒定（= 栏的完整高度），只有内层做位移：内容内边距因此不随动画变化。
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .onSizeChanged { barHeightPx = it.height }
-    ) {
+    if (content == null && secondaryHeightPx != 0) {
+        SideEffect {
+            secondaryHeightPx = 0
+            topBarMetrics?.secondaryHeightPx = 0
+        }
+    }
+    DisposableEffect(topBarMetrics) {
+        onDispose {
+            topBarMetrics?.primaryHeightPx = 0
+            topBarMetrics?.secondaryHeightPx = 0
+        }
+    }
+
+    // 外层高度恒定（= 状态栏 + 标题行 + 次级槽完整高度），只对子节点做绘制位移：内容内边距不随动画变化。
+    Column(modifier = modifier.fillMaxWidth()) {
+        // 状态栏底色带置于顶层（zIndex = 1f）：
+        // - 第一段展开时位于次级槽正上方，遮住已收进后方的标题行并截断误触（避免点到隐藏的搜索/头像按钮）；
+        // - 完全收起时与次级槽整体滑出屏幕，不留底色带。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusBarInset)
+                .zIndex(1f)
+                .onSizeChanged { statusBarHeightPx = it.height }
+                .graphicsLayer {
+                    val secH = barsState?.topBarHiddenFraction ?: 0f
+                    val outerShift = if (secondaryHeightPx > 0) {
+                        ((statusBarHeightPx + secondaryHeightPx) * secH).roundToInt().toFloat()
+                    } else {
+                        ((statusBarHeightPx + primaryHeightPx) * secH).roundToInt().toFloat()
+                    }
+                    translationY = -outerShift
+                }
+                .background(barColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+        )
+        // 标题行（主行）：
+        // 分别取整 outerShift 与 primaryCollapse 后再相加，保证与状态栏底边、次级槽顶边在每一帧都严丝合缝。
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // 在绘制阶段读取顶栏可见度，栏显隐动画期间不触发顶栏与页签逐帧重组。
-                .graphicsLayer { translationY = -barHeightPx * (barsState?.topBarHiddenFraction ?: 0f) },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(statusBarInset)
-                    .background(barColor)
-            )
+                .onSizeChanged {
+                    primaryHeightPx = it.height
+                    topBarMetrics?.primaryHeightPx = it.height
+                }
+                .graphicsLayer {
+                    val secH = barsState?.topBarHiddenFraction ?: 0f
+                    if (secondaryHeightPx > 0) {
+                        val priH = barsState?.topBarPrimaryHiddenFraction ?: 0f
+                        val outerShift = ((statusBarHeightPx + secondaryHeightPx) * secH).roundToInt().toFloat()
+                        val primaryCollapse = (primaryHeightPx * priH).roundToInt().toFloat()
+                        translationY = -(outerShift + primaryCollapse)
+                    } else {
+                        val outerShift = ((statusBarHeightPx + primaryHeightPx) * secH).roundToInt().toFloat()
+                        translationY = -outerShift
+                    }
+                }
+                // drawWithContent 放在 background 之前：同步裁掉越过状态栏底边的背景与内容，
+                // 半透明主题不透字，标题行高于状态栏时也不会从顶边冒出。
+                .drawWithContent {
+                    if (secondaryHeightPx > 0) {
+                        val priH = barsState?.topBarPrimaryHiddenFraction ?: 0f
+                        val clipTop = (primaryHeightPx * priH).roundToInt().toFloat()
+                        if (clipTop < size.height) {
+                            clipRect(top = clipTop) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    } else {
+                        drawContent()
+                    }
+                }
+                .background(color = barColor)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onDoubleClick = {
+                        coroutineScope.emitGlobalEvent(GlobalEvent.ScrollToTop)
+                    },
+                    onClick = {},
+                ),
+            content = topBar
+        )
+        if (content != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(color = barColor)
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onDoubleClick = {
-                            coroutineScope.emitGlobalEvent(GlobalEvent.ScrollToTop)
-                        },
-                        onClick = {},
-                    ),
-                content = topBar
+                    .onSizeChanged {
+                        secondaryHeightPx = it.height
+                        topBarMetrics?.secondaryHeightPx = it.height
+                    }
+                    .graphicsLayer {
+                        val secH = barsState?.topBarHiddenFraction ?: 0f
+                        if (secondaryHeightPx > 0) {
+                            val priH = barsState?.topBarPrimaryHiddenFraction ?: 0f
+                            val outerShift = ((statusBarHeightPx + secondaryHeightPx) * secH).roundToInt().toFloat()
+                            val primaryCollapse = (primaryHeightPx * priH).roundToInt().toFloat()
+                            translationY = -(outerShift + primaryCollapse)
+                        } else {
+                            val outerShift = ((statusBarHeightPx + primaryHeightPx) * secH).roundToInt().toFloat()
+                            translationY = -outerShift
+                        }
+                    }
+                    .background(color = barColor),
+                content = content
             )
-            if (content != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(color = barColor),
-                    content = content
-                )
-            }
         }
     }
 }
