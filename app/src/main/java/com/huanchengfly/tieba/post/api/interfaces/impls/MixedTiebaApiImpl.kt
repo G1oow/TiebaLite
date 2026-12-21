@@ -20,6 +20,7 @@ import com.huanchengfly.tieba.post.api.models.AgreeBean
 import com.huanchengfly.tieba.post.api.models.CheckReportBean
 import com.huanchengfly.tieba.post.api.models.CollectDataBean
 import com.huanchengfly.tieba.post.api.models.CommonResponse
+import com.huanchengfly.tieba.post.api.models.TopicRelateThreadBean
 import com.huanchengfly.tieba.post.api.models.FollowBean
 import com.huanchengfly.tieba.post.api.models.ForumPageBean
 import com.huanchengfly.tieba.post.api.models.ForumRecommend
@@ -1027,6 +1028,19 @@ object MixedTiebaApiImpl : ITiebaApi {
             )
         )
     }
+
+    override fun topicRelateThreadFlow(
+        topicId: Long,
+        topicName: String,
+        page: Int,
+        sortType: Int,
+    ): Flow<TopicRelateThreadBean> =
+        RetrofitTiebaApi.HYBRID_TIEBA_API.topicRelateThreadFlow(
+            topicId = topicId,
+            topicName = topicName,
+            page = page,
+            sortType = sortType,
+        )
 
     override fun forumRecommendNewFlow(
         sortType: Int

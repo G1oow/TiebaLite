@@ -26,6 +26,7 @@ import com.huanchengfly.tieba.post.api.models.protos.userLike.UserLikeResponse
 import com.huanchengfly.tieba.post.api.models.protos.userPost.UserPostResponse
 import com.huanchengfly.tieba.post.api.models.web.ForumBean
 import com.huanchengfly.tieba.post.api.models.web.ForumHome
+import com.huanchengfly.tieba.post.api.models.TopicRelateThreadBean
 import com.huanchengfly.tieba.post.api.models.web.HotMessageListBean
 import com.huanchengfly.tieba.post.api.retrofit.ApiResult
 import com.huanchengfly.tieba.post.models.DislikeBean
@@ -1320,6 +1321,23 @@ interface ITiebaApi {
      * 话题榜
      */
     fun topicListFlow(): Flow<TopicListResponse>
+
+    /**
+     * 话题下的相关贴（网页版话题聚合页「吧友热议」接口）
+     *
+     * 与关键词搜索不同，返回的是服务端按话题标记挑出的贴子，和话题强相关。
+     *
+     * @param topicId 话题 ID
+     * @param topicName 话题名（服务端以 topicId 为准）
+     * @param page 页码（从 1 开始）
+     * @param sortType 1 = 最热，2 = 最新
+     */
+    fun topicRelateThreadFlow(
+        topicId: Long,
+        topicName: String,
+        page: Int,
+        sortType: Int,
+    ): Flow<TopicRelateThreadBean>
 
     /**
      * 关注吧列表

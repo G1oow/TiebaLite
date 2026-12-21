@@ -380,6 +380,8 @@
     <string name="desc_select_mode">多选模式</string>
     <string name="desc_cancel_select">取消多选</string>
     <string name="hot_topic_rank">话题榜</string>
+    <string name="topic_relate_sort_hot">最热</string>
+    <string name="topic_relate_sort_newest">最新</string>
     <string name="topic_tag_hot">热</string>
     <string name="topic_tag_new">新</string>
     <string name="title_hot">热榜</string>

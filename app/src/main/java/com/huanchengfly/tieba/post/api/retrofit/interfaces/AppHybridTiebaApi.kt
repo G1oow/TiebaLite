@@ -5,6 +5,7 @@ import com.huanchengfly.tieba.post.api.models.SearchForumBean
 import com.huanchengfly.tieba.post.api.models.SearchThreadBean
 import com.huanchengfly.tieba.post.api.models.SearchUserBean
 import com.huanchengfly.tieba.post.api.models.TopicDetailBean
+import com.huanchengfly.tieba.post.api.models.TopicRelateThreadBean
 import com.huanchengfly.tieba.post.api.urlEncode
 import kotlinx.coroutines.flow.Flow
 import retrofit2.http.GET
@@ -63,4 +64,28 @@ interface AppHybridTiebaApi {
         @Query("offset") offset: Int = 0,
         @Query("derivative_to_pic_id") derivativeToPicId: String = "",
     ): Flow<TopicDetailBean>
+
+    /**
+     * 话题下的相关贴（网页版话题聚合页「吧友热议」用的接口）。
+     *
+     * 与关键词搜索不同，这里返回的是服务端按话题标记挑出的贴子，和话题强相关。
+     *
+     * @param topicId 话题 ID（服务端只认这个，topicName 仅用于日志 / 兜底）
+     * @param page 页码，从 1 开始
+     * @param sortType 1 = 最热，2 = 最新
+     */
+    @Headers(
+        "${TiebaHeaders.NO_ST_PARAMS}: ${TiebaHeaders.NO_ST_PARAMS_TRUE}",
+        "${TiebaHeaders.NO_COMMON_PARAMS}: ${Param.BDUSS},${Param.STOKEN}",
+    )
+    @GET("/hottopic/browse/getTopicRelateThread")
+    fun topicRelateThreadFlow(
+        @Query("topic_id") topicId: Long,
+        @Query("topic_name") topicName: String,
+        @Query("page_no") page: Int,
+        @Query("last_id") lastId: Long = 0L,
+        @Query("sort_type") sortType: Int = 1,
+        @Header("Referer") referer: String =
+            "https://tieba.baidu.com/hottopic/browse/hottopic?topic_id=$topicId&topic_name=$topicName".urlEncode(),
+    ): Flow<TopicRelateThreadBean>
 }

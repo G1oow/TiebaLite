@@ -194,15 +194,19 @@ fun HotTopicListPage(
                     items = topicList,
                     key = { _, item -> item.topic_id },
                 ) { index, item ->
+                    // 话题点进去看的是该话题下的相关贴（网页版「吧友热议」），
+                    // 不是拿话题名去搜贴：搜索是全文匹配，热门话题名多为概括性短语，
+                    // 命中结果常和话题无关（#34）。
+                    val onTopicClick: () -> Unit = {
+                        navigator.navigate(
+                            "hot_topic_detail/${item.topic_id}?topicName=${Uri.encode(item.topic_name)}"
+                        )
+                    }
                     if (index < 3) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    navigator.navigate(
-                                        "search?query=${Uri.encode(item.topic_name)}"
-                                    )
-                                },
+                                .clickable(onClick = onTopicClick),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TopicImage(index = index, imageUri = item.topic_image)
@@ -212,11 +216,7 @@ fun HotTopicListPage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    navigator.navigate(
-                                        "search?query=${Uri.encode(item.topic_name)}"
-                                    )
-                                },
+                                .clickable(onClick = onTopicClick),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {

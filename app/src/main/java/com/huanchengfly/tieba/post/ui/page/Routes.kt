@@ -44,6 +44,7 @@ object Routes {
     const val WEBVIEW = "webview/{initialUrl}"
     const val LOGIN = "login"
     const val HOT_TOPIC_LIST = "hot_topic_list"
+    const val HOT_TOPIC_DETAIL = "hot_topic_detail/{topicId}?topicName={topicName}"
     const val HOT_PAGE = "hot"
     const val MONET_TEST = "monet_test"
     const val COPY_DIALOG = "copy_dialog/{text}"  // Dialog
@@ -69,5 +70,7 @@ object Routes {
         const val REPLY_USER_PORTRAIT = "replyUserPortrait"
         const val ANCHOR = "anchor"
         const val TBS = "tbs"
+        const val TOPIC_ID = "topicId"
+        const val TOPIC_NAME = "topicName"
     }
 }
