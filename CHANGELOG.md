@@ -5,6 +5,28 @@
 
 ---
 
+## 未发布 🏷️ 热榜话题点进去看话题相关贴
+
+### 🇨🇳 中文
+
+**热榜 / 话题榜点进去直接看该话题下的相关贴，不再拿话题名去搜贴**
+
+- 修复热榜话题榜与话题榜列表点进去的贴子和话题毫无关联（#34）：此前跳转的是搜索页并按话题名全文匹配，热门话题名多为概括性短语，命中结果常与话题无关
+- 改为接入贴吧话题（hashtag）关联接口（与网页版话题聚合页「吧友热议」同源），按话题 ID 拉取被归到该话题下的贴子，列表与话题强相关
+- 新落地页支持「最热 / 最新」两种排序（对应网页版同一开关）、下拉刷新与翻页加载
+- 话题相关贴直接复用信息流卡片：可点进贴子、进吧、进作者主页，并支持点赞
+
+### 🇬🇧 English
+
+**Topic entries now open the topic's own thread list instead of a keyword search**
+
+- Fixed topic-rank entries showing threads unrelated to the topic ( #34 ): they used to open the search page with the topic name, and popular topic names are broad phrases, so full-text matching often returned off-topic results
+- Now uses Tieba's topic (hashtag) relation endpoint — the same one the web topic page uses for its related-thread list — and loads threads tagged with the topic ID
+- The new page supports Hot / Newest sorting (mirroring the web toggle), pull-to-refresh and paging
+- Topic threads reuse the feed card: open the thread, its forum or the author, and like it
+
+---
+
 ## v4.0.0.50 (2026-09-11) 🔥 话题榜完整列表页可点击
 
 ### 🇨🇳 中文

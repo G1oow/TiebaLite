@@ -74,6 +74,7 @@
 | [DBG-031](#dbg-031-剪贴板分享链接的打开帖子提示会漏会卡死一次) | 2026-12-06 | 复制贴吧分享链接切回应用时常不弹「打开帖子」提示，或弹出后点「打开」无反应 | 已修复（`ee97e87e`） |
 | [DBG-032](#dbg-032-关闭回帖功能后仍能从信息流卡片与旧路由进入回帖) | 2026-12-06 | 开启「隐藏回贴入口」后信息流卡片评论按钮仍在，且切换开关需重建页面才生效 | 已修复（未提交，模拟器已实测） |
 | [DBG-033](#dbg-033-底栏仅显示当前页签文字其他页签文案无法常驻) | 2026-12-20 | 主界面胶囊底栏只显示当前选中页签的文案，其他页签文字不显示 | 已修复（未提交） |
+| [DBG-034](#dbg-034-热榜话题榜点进去的贴子与话题无关) | 2026-12-21 | 热榜 / 话题榜条目点进去是用话题名搜贴，返回的贴子和话题毫无关联（#34） | 已修复（未提交） |
 
 ---
 
@@ -1777,6 +1778,72 @@ B 组说明网络、版本比对、弹窗渲染都没问题，问题出在「什
 
 - 当前无在线 adb 设备，开关在真机/模拟器上的点击持久化与三标签淡入动画未实测。
 - NavigationRail 与抽屉导航本来就常驻显示所有页签文字，本次开关仅作用于 Compact 宽度下的胶囊底栏。
+
+---
+
+## DBG-034 热榜话题榜点进去的贴子与话题无关
+
+**状态**：已修复（未提交）
+
+### 现象
+
+「动态 → 热榜」的话题榜卡片，以及「更多话题」进入的话题榜完整列表，点任意一条话题，落地页里是一堆和话题毫无关联的贴子（issue #34）。例如点「上海清退大批非法网约车」，列表里混进大量只在标题里出现过「网约车」三个字的无关贴。
+
+### 复现
+
+1. 进入「动态 → 热榜」，找到「话题榜」区块。
+2. 点任意话题名。
+3. 落地页是搜索页的「搜贴」页签，关键词 = 话题名，结果按全文匹配返回。
+
+### 定位
+
+- `HotPage.kt:133` 与 `HotTopicListPage.kt` 的两处 `clickable`：点击后 `navigator.navigate("search?query=<话题名>")`。
+- 实测 `GET /mo/q/search/thread?word=上海清退大批非法网约车` 返回的 20 条里只有 2–3 条真的在讨论该事件，其余是同词不同义的贴。
+- 对照网页版：PC 话题聚合页（`/hottopic/browse/hottopic?topic_id=…`）的「吧友热议」列表并不走搜索，而是 `hottopic_2a09e3d.js` 里的 `getRecomThread()` 调用 `GET /hottopic/browse/getTopicRelateThread?topic_id=&topic_name=&page_no=&last_id=&sort_type=`，服务端按话题标记返回贴子；`sort_type` 1 = 最热、2 = 最新。
+- 实测该接口：`topic_id=28376420` 返回 10 条（`page.has_more=1`），标题全部围绕「上海清退网约车」；`page_no=2` 返回剩余 2 条后 `has_more=0`；只传 `topic_name` 不传 `topic_id` 返回 0 条 —— 服务端只认 `topic_id`。
+
+### 根因
+
+话题跳转用「拿话题名去搜贴」当过渡方案，而搜索是全文关键词匹配：热门话题名多是概括性短语（事件、梗、比赛），其中任意一个词都会命中大量无关贴，所以结果和话题弱相关甚至无关。贴吧本来就有「话题（hashtag）」这一层关联数据，只是 App 一直没接。
+
+### 修复
+
+- 新增 `api/models/TopicRelateThreadBean.kt`：`getTopicRelateThread` 的响应模型；`page` 字段用 `JsonElement` 兜底（话题无相关贴时服务端返回 `page: []`，按对象反序列化会抛异常）；`TopicRelateThread.toThreadInfo()` 转成信息流卡片使用的 `ThreadInfo`，好让新页面直接复用 `FeedCard`。
+- `api/retrofit/interfaces/AppHybridTiebaApi.kt` 新增 `topicRelateThreadFlow`（`GET /hottopic/browse/getTopicRelateThread`，带 `Referer`，与同文件搜索接口一致关掉 st / 公共参数）。
+- `ITiebaApi` + `MixedTiebaApiImpl` 暴露 `topicRelateThreadFlow(topicId, topicName, page, sortType)`。
+- 新增 `ui/page/hottopic/detail/TopicRelateThreadViewModel.kt`：`Load` / `LoadMore` / `Agree` 三条 intent，分页沿用 `page + 1`；`Agree` 复用 `opAgreeFlow(objType = 3)` 与 `ThreadInfo.updateAgreeStatus`。
+- 新增 `ui/page/hottopic/detail/TopicRelateThreadPage.kt`：`MyScaffold` + `TitleCentredToolbar`（标题 = 话题名）+ 50dp 固定次级槽的「最热 / 最新」胶囊页签（对应网页版 `sort_type` 1/2），正文 `PullRefresh` + `LoadMoreLayout` + `MyLazyColumn` + `FeedCard`。
+- 路由 `Routes.HOT_TOPIC_DETAIL = "hot_topic_detail/{topicId}?topicName={topicName}"`，`MainActivityV2` 注册；`HotPage` 与 `HotTopicListPage` 的点击改为跳该路由（带 `topicId` 与 URI 编码后的话题名）。
+- `strings.xml` 新增 `topic_relate_sort_hot`（最热）、`topic_relate_sort_newest`（最新）。
+
+### 验证
+
+- 接口层（2026-12-21，公网直连实测，未登录态）：
+  - `topic_id=28376420`（上海清退大批非法网约车）→ 10 条，标题均围绕该事件；`page_no=2` → 2 条，`has_more=0`。
+  - `sort_type=2` 返回同一话题的按时间倒序结果；`sort_type=1` 与网页版首屏顺序一致。
+  - 抽查 5 个不同话题（`28376426` / `28376432` / `28376404` / `28375153` / `28376318`）均返回 10 条且 `has_more=1`，标题与话题主题吻合。
+  - 只传 `topic_name` 不传 `topic_id` → 0 条；`topic_id` 传不存在的值 → 0 条。据此确认必须以 `topicId` 为入参。
+- 编译：`.\\gradlew.bat --no-daemon :app:compileDebugKotlin --console=plain` → `BUILD SUCCESSFUL`（exit 0；`JAVA_HOME=F:\\Android\\jbr`、`GRADLE_USER_HOME=F:\\Android\\gradle-home`、`ANDROID_HOME=F:\\androidsdk`）。
+- 首轮编译报 `TopicRelateThreadViewModel.kt:189` 未解析 `threadId` / `hasAgree`（`Agree` 的 `reduce` 里直接读了子类字段），已改为与 `HotViewModel` 一致的 `sealed class Agree private constructor()` + 扩展函数写法；复编无该错误。
+- 设备实测（emulator-5554，Pixel_7a，API 37，1080×2400 @420dpi，`debug` 变体；`adb install -r` 装的是 `app/build/outputs/apk/debug/debug-5.2.7(501017).apk`，包名 `com.huanchengfly.tieba.post.debug`）：
+  - 「动态 → 热榜 → 话题榜」点第 1 条「上海清退大批非法网约车」→ 进入话题页，顶栏标题 = 话题名，次级槽为「最热 / 最新」两个胶囊页签（语义树：`最热 [412,307][480,356]`、`最新 [601,307][669,356]`，槽高 49px≈50dp）。
+  - 列表首屏 3 条：`大蒜泡咖啡香「在上海坐了一趟出租车，我都想报警了…」/ 上海吧`、`心存相信88「上海出租车为何服务态度恶劣？」/ 上海申花吧`、`贴吧用户_J682aAN「说实话，跑网约车的人，多少有点懒惰…」/ 上海申花吧` —— 全部围绕「上海清退网约车」这一话题，与改前搜索页混入的无关贴形成对比。
+  - 点「最新」→ 首条变为 `qiwod☞「上海公交（包括久事公交）的幸福期来了，网约车越来越难叫…」/ 上海申花吧`、次条 `橘子味的猫「上海现在是真的把人赶回老家，地铁涨价完又把网约车清退了」`，为按时间倒序的另一批同话题贴；排序切换生效。
+  - 连续下滑触发翻页 → 列表尾部出现 `北京侃爷SYI「网约车是谁都能开吗」/ 北京国安吧`（接口第 2 页最后一条，`has_more=0` 后停止），与接口实测的分页结果一致。
+  - 点首条卡片 → 进入帖子详情（`大蒜泡咖啡香 5 / 2023-11-28 23:56 · 来自上海`，正文与列表摘要一致），卡片点击链路正常。
+  - 「热榜 → 更多话题」进入话题榜完整列表页，点第 1 条同样落到该话题相关贴页，标题与页签一致 —— 两条入口都已覆盖。
+  - 点赞与下拉刷新未单独构造点击验证（页面为未登录态，点赞会走登录校验）。
+
+### 涉及文件
+
+`api/models/TopicRelateThreadBean.kt`（新增）、`api/retrofit/interfaces/AppHybridTiebaApi.kt`、`api/interfaces/ITiebaApi.kt`、`api/interfaces/impls/MixedTiebaApiImpl.kt`、`ui/page/hottopic/detail/TopicRelateThreadViewModel.kt`（新增）、`ui/page/hottopic/detail/TopicRelateThreadPage.kt`（新增）、`ui/page/main/explore/hot/HotPage.kt`、`ui/page/hottopic/list/HotTopicListPage.kt`、`ui/page/Routes.kt`、`MainActivityV2.kt`、`res/values/strings.xml`。
+
+### 遗留
+
+- 点赞未在设备上实测（当前为未登录态，点赞会走登录校验）；逻辑与热榜页 `HotViewModel.Agree` 一致。
+- 网页接口不返回点赞数，话题相关贴页卡片上的点赞计数固定从 0 起算；点赞动作本身仍走 `opAgreeFlow`，成功后本地 +1。
+- 网页接口不返回视频、语音等媒体，只带图片；相关贴里有视频的条目在卡片上不会显示视频封面。
+- 话题页目前没有「分享 / 发贴」入口，与网页版（可在话题下发贴）相比功能更窄。
 
 ---
 
